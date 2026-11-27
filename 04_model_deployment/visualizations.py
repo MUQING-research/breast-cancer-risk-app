@@ -250,4 +250,4 @@ def threshold_figure(data, threshold):
     ax.set(xlim=(0, 1), xlabel="Predicted malignancy probability", ylabel="Cases")
     legend(ax, loc="upper center")
     return finish(fig, f"WDBC training n={data['N_TRAIN']} | "
-                  f"P(malignant) >= {threshold:.4f} is classified malignant.")
+                  f"P(malignant) ≥ {threshold:.4f} is classified malignant.")

@@ -21,7 +21,7 @@ The dashboard supports individual and batch predictions, interactive threshold a
 
 The checked-in model bundle reports ROC AUC of 0.9952 (train) and 0.9950 (test), and Brier scores of 0.0186 (train) and 0.0281 (test). Training results are apparent performance; test results are from the held-out split.
 
-The default classification threshold is `P(malignant) >= 0.5000`. For comparison, the Youden threshold of approximately 0.4921 is selected from training predictions and locked before test evaluation. Malignancy is the positive class.
+The default classification threshold is `P(malignant) ≥ 0.5000`. For comparison, the Youden threshold of approximately 0.4921 is selected from training predictions and locked before test evaluation. Malignancy is the positive class.
 
 | Metric | 0.5000 train | 0.5000 test | Youden train | Youden test |
 |---|---:|---:|---:|---:|

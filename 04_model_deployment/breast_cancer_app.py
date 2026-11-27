@@ -1583,7 +1583,7 @@ app_ui = ui.page_fluid(
             _view_notes(
                 _note_block(
                     "Classification rule",
-                    f"Malignant when P(malignant) ? {DEFAULT_THRESHOLD:.4f}. Explore other cutoffs under Decision Threshold.",
+                    f"Malignant when P(malignant) ≥ {DEFAULT_THRESHOLD:.4f}. Explore other cutoffs under Decision Threshold.",
                 ),
                 _note_block(
                     "Feature context",
@@ -1701,7 +1701,7 @@ app_ui = ui.page_fluid(
                     ui.input_slider("threshold", "Decision Threshold",
                     min=0.001, max=0.999, value=DEFAULT_THRESHOLD, step=0.001),
                     ui.tags.p(
-                        "Classified as malignant when P(malignant) >= threshold; "
+                        "Classified as malignant when P(malignant) ≥ threshold; "
                         "benign otherwise.",
                         class_="threshold-caption",
                     ),
