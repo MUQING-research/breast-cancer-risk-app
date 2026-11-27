@@ -1,4 +1,4 @@
-﻿# Breast Cancer Classification Dashboard
+# Breast Cancer Classification Dashboard
 
 A [Shiny for Python](https://shiny.posit.co/py/) application for exploring classification using LASSO feature selection and logistic regression on the Wisconsin Diagnostic Breast Cancer dataset.
 
@@ -19,12 +19,20 @@ The dashboard supports individual and batch predictions, interactive threshold a
 
 ## Performance
 
-The checked-in model bundle reports the following results. Training results are apparent performance; test results are from the held-out split.
+The checked-in model bundle reports the following results. Training results are apparent performance; test results are from the held-out split. Classification metrics treat malignancy as the positive class and use the training-selected Youden threshold, locked at `P(malignant) >= 0.492087` before test evaluation.
 
 | Metric | Train | Test |
 |---|---:|---:|
 | ROC AUC | 0.9952 | 0.9950 |
 | Brier score | 0.0186 | 0.0281 |
+| Accuracy | 0.9868 | 0.9649 |
+| Sensitivity | 0.9706 | 0.9762 |
+| Specificity | 0.9965 | 0.9583 |
+| Positive predictive value | 0.9940 | 0.9318 |
+| Negative predictive value | 0.9827 | 0.9857 |
+| F1 score | 0.9821 | 0.9535 |
+
+At this threshold, the test set contains 41 true positives, 69 true negatives, 3 false positives, and 1 false negative. Predictive values depend on disease prevalence.
 
 These estimates come from one split of a benchmark dataset and do not establish performance or calibration in a clinical population. The operating threshold can be explored in the application and is not a clinically validated decision rule.
 
