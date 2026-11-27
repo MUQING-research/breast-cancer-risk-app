@@ -1583,7 +1583,7 @@ app_ui = ui.page_fluid(
             _view_notes(
                 _note_block(
                     "Classification rule",
-                    f"Malignant when P(malignant) ? {DEFAULT_THRESHOLD:.3f}. Explore other cutoffs under Decision Threshold.",
+                    f"Malignant when P(malignant) ? {DEFAULT_THRESHOLD:.4f}. Explore other cutoffs under Decision Threshold.",
                 ),
                 _note_block(
                     "Feature context",
@@ -1685,7 +1685,7 @@ app_ui = ui.page_fluid(
                 ),
                 _note_block(
                     "Default baseline",
-                    f"The default is 0.500; the training-set Youden cutoff is {YOUDEN_THRESHOLD:.3f}.",
+                    f"The default is 0.5000; the training-set Youden cutoff is {YOUDEN_THRESHOLD:.4f}.",
                 ),
             ),
             ui.layout_columns(
@@ -1721,8 +1721,8 @@ app_ui = ui.page_fluid(
                     "The Youden threshold is selected on training predictions and "
                     "held fixed for test evaluation.</p>"
                     "<table class='tbl'><thead><tr><th>Metric</th>"
-                    "<th>0.500 train</th><th>0.500 test</th>"
-                    f"<th>Youden ({YOUDEN_THRESHOLD:.3f}) train</th>"
+                    "<th>0.5000 train</th><th>0.5000 test</th>"
+                    f"<th>Youden ({YOUDEN_THRESHOLD:.4f}) train</th>"
                     "<th>Youden test</th></tr></thead><tbody>"
                     + "".join(
                         f"<tr><td>{label}</td>"
@@ -2029,7 +2029,7 @@ def server(input, output, session):
                 ui.tags.div(
                     ui.tags.h4("Classification"),
                     ui.tags.strong(cls, class_=f"result-value classification-{prediction_class}"),
-                    ui.tags.span(f"Cutoff {DEFAULT_THRESHOLD:.3f}", class_="result-detail"),
+                    ui.tags.span(f"Cutoff {DEFAULT_THRESHOLD:.4f}", class_="result-detail"),
                     class_="result-metric",
                 ),
                 class_="result-grid",
@@ -2198,7 +2198,7 @@ def server(input, output, session):
         return ui.HTML(f"""
 <div class="threshold-context">
   <p class="threshold-caption">
-    Threshold = {thr:.2f} · Positive class = Malignant · Training set (n={N_TRAIN})
+    Threshold = {thr:.4f} · Positive class = Malignant · Training set (n={N_TRAIN})
   </p>
   <div class="cm-wrap" role="table" aria-label="Training confusion matrix">
     <div class="cm-corner"></div>
@@ -2367,7 +2367,7 @@ def server(input, output, session):
         return ui.HTML(f"""
 <div class="card performance-card">
   <div class="card-header">
-    Model Performance | Train / Test (threshold = 0.500)
+    Model Performance | Train / Test (threshold = 0.5000)
   </div>
   <div class="card-body">
     <table class="tbl">
@@ -2453,7 +2453,7 @@ def server(input, output, session):
   </details>
 
   <div class="card method-card">
-    <div class="card-header">Model Performance — Train / Test (Youden threshold = {YOUDEN_THRESHOLD:.3f})</div>
+    <div class="card-header">Model Performance — Train / Test (Youden threshold = {YOUDEN_THRESHOLD:.4f})</div>
     <div class="card-body method-card-body">
       <table class="tbl">
         <thead><tr><th scope="col">Metric</th><th scope="col">Value</th></tr></thead>

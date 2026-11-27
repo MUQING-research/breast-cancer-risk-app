@@ -21,9 +21,9 @@ The dashboard supports individual and batch predictions, interactive threshold a
 
 The checked-in model bundle reports ROC AUC of 0.9952 (train) and 0.9950 (test), and Brier scores of 0.0186 (train) and 0.0281 (test). Training results are apparent performance; test results are from the held-out split.
 
-The default classification threshold is `P(malignant) >= 0.5`. For comparison, the Youden threshold of 0.492087 is selected from training predictions and locked before test evaluation. Malignancy is the positive class.
+The default classification threshold is `P(malignant) >= 0.5000`. For comparison, the Youden threshold of approximately 0.4921 is selected from training predictions and locked before test evaluation. Malignancy is the positive class.
 
-| Metric | 0.5 train | 0.5 test | Youden train | Youden test |
+| Metric | 0.5000 train | 0.5000 test | Youden train | Youden test |
 |---|---:|---:|---:|---:|
 | Accuracy | 0.9846 | 0.9737 | 0.9868 | 0.9649 |
 | Sensitivity | 0.9647 | 0.9762 | 0.9706 | 0.9762 |
@@ -32,7 +32,7 @@ The default classification threshold is `P(malignant) >= 0.5`. For comparison, t
 | Negative predictive value | 0.9793 | 0.9859 | 0.9827 | 0.9857 |
 | F1 score | 0.9791 | 0.9647 | 0.9821 | 0.9535 |
 
-At 0.5, the test set contains 41 true positives, 70 true negatives, 2 false positives, and 1 false negative. Predictive values depend on disease prevalence.
+At 0.5000, the test set contains 41 true positives, 70 true negatives, 2 false positives, and 1 false negative. Predictive values depend on disease prevalence.
 
 These estimates come from one split of a benchmark dataset and do not establish performance or calibration in a clinical population. The operating threshold can be explored in the application and is not a clinically validated decision rule.
 

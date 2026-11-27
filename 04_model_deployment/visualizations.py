@@ -246,8 +246,8 @@ def threshold_figure(data, threshold):
         ax.hist(probabilities[data["y_tr"] == value], bins=np.linspace(0, 1, 26),
                 color=color, alpha=0.65, edgecolor="none", label=label)
     ax.axvline(threshold, color=CELL_COLORS[2], linestyle="--", linewidth=1,
-               label=f"Cutoff = {threshold:.2f}")
+               label=f"Cutoff = {threshold:.4f}")
     ax.set(xlim=(0, 1), xlabel="Predicted malignancy probability", ylabel="Cases")
     legend(ax, loc="upper center")
     return finish(fig, f"WDBC training n={data['N_TRAIN']} | "
-                  f"P(malignant) >= {threshold:.2f} is classified malignant.")
+                  f"P(malignant) >= {threshold:.4f} is classified malignant.")
