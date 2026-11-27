@@ -240,14 +240,15 @@ def vif_figure(data):
 # Inputs: data, threshold. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def threshold_figure(data, threshold):
+    threshold_label = f"{threshold:.4f}".rstrip("0").rstrip(".")
     fig, ax = canvas("Training probability distribution")
     probabilities = 1 - data["PROB_TRAIN"]
     for value, label, color in ((0, "Malignant", CELL_COLORS[0]), (1, "Benign", CELL_COLORS[1])):
         ax.hist(probabilities[data["y_tr"] == value], bins=np.linspace(0, 1, 26),
                 color=color, alpha=0.65, edgecolor="none", label=label)
     ax.axvline(threshold, color=CELL_COLORS[2], linestyle="--", linewidth=1,
-               label=f"Cutoff = {threshold:.4f}")
+               label=f"Cutoff = {threshold_label}")
     ax.set(xlim=(0, 1), xlabel="Predicted malignancy probability", ylabel="Cases")
     legend(ax, loc="upper center")
     return finish(fig, f"WDBC training n={data['N_TRAIN']} | "
-                  f"P(malignant) ≥ {threshold:.4f} is classified malignant.")
+                  f"P(malignant) ≥ {threshold_label} is classified malignant.")
