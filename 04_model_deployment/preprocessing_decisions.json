@@ -9,11 +9,11 @@
     "probability_arrays": "P(benign), converted for malignant-positive evaluation",
     "train_performance": "apparent; includes feature selection and refitting",
     "final_model": "L2-regularized linear logistic regression after training-set preprocessing",
-    "final_model_cv": "5-fold stratified training-only CV with fold-local design preprocessing",
-    "final_model_C": 1.7782794100389228,
-    "cv_performance": "LASSO selection and final-model regularization were tuned on training data only",
+    "final_model_cv": "5-fold nested training-only CV with fold-local transformation rules, LASSO 1-SE feature selection, and ridge fitting",
+    "final_model_C": 1.0,
+    "cv_performance": "Nested CV is used only to tune ridge regularization; the held-out test set remains the final single-split evaluation",
     "threshold_selection": "Youden index selected on training predictions and locked before test evaluation",
-    "default_threshold": 0.4438082942678203,
+    "default_threshold": 0.4920874816836145,
     "limitations": [
       "GAM smooth p-values are approximate association tests, not tests of linearity; LRT is reported separately.",
       "Feature selection and form screening are conditional on the training sample; apparent metrics are optimistic.",
@@ -31,7 +31,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -56,16 +56,16 @@
           "linear_log_loss": 0.29172713025834596
         }
       },
-      "gam_edf": 2.000759856511229,
+      "gam_edf": 2.5856762597912026,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 0.8830635124797087,
-        "p": 0.8295129299381195,
+        "chi2": 5.661543349313904,
+        "p": 0.1292895334969027,
         "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -0.5661941409154495,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -117,7 +117,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -142,16 +142,16 @@
           "linear_log_loss": 0.26810574188240044
         }
       },
-      "gam_edf": 2.0005708853571402,
+      "gam_edf": 2.4729722796914704,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 1.237949942194464,
-        "p": 0.7439174698580988,
+        "chi2": 4.379261924915391,
+        "p": 0.22331600905040955,
         "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -0.4893960254555166,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -160,7 +160,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -185,16 +185,16 @@
           "linear_log_loss": 0.2905793781939788
         }
       },
-      "gam_edf": 2.0002908453890034,
+      "gam_edf": 2.561637881708368,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 0.00610541285898436,
-        "p": 0.9998733526704024,
+        "chi2": 5.135503538143854,
+        "p": 0.16213959132790348,
         "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -0.20673940350009035,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -317,7 +317,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -342,16 +342,16 @@
           "linear_log_loss": 0.22847094854743974
         }
       },
-      "gam_edf": 2.0009165079846625,
+      "gam_edf": 2.0582863562774123,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 3.0215864221194764,
-        "p": 0.3883089341471796,
+        "chi2": 4.722810712856333,
+        "p": 0.19325649057414562,
         "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -14.763994405126788,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -403,7 +403,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -428,16 +428,16 @@
           "linear_log_loss": 0.6605017839311448
         }
       },
-      "gam_edf": 4.431071297487977,
-      "gam_smooth_p": 0.0003950245163353294,
+      "gam_edf": 3.7539090259652372,
+      "gam_smooth_p": 1.1462942817175303e-08,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 15.965332201756347,
-        "p": 0.0011526942915339859,
+        "chi2": 13.968691636345214,
+        "p": 0.0029480800353287448,
         "linear": false
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -56.923300591773284,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -446,7 +446,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "sqrt",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -471,16 +471,16 @@
           "linear_log_loss": 0.43049356450780923
         }
       },
-      "gam_edf": 2.0014724678081417,
+      "gam_edf": 2.544145880459436,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 0.8750227594216914,
-        "p": 0.8314508209158726,
-        "linear": true
+        "chi2": 7.0176856436619754,
+        "p": 0.07133620210986044,
+        "linear": false
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -3.654799762651802,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -489,7 +489,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -514,16 +514,16 @@
           "linear_log_loss": 0.6606349195405062
         }
       },
-      "gam_edf": 7.219142891326768,
-      "gam_smooth_p": 0.0,
+      "gam_edf": 3.5839943182074347,
+      "gam_smooth_p": 1.227018486815723e-12,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 15.090474501618957,
-        "p": 0.0017409419780060286,
+        "chi2": 16.21902966212604,
+        "p": 0.0010225531013667894,
         "linear": false
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -0.9998868971969609,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -532,7 +532,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "log1p",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -557,16 +557,16 @@
           "linear_log_loss": 0.42177536883301325
         }
       },
-      "gam_edf": 2.0026559525464998,
+      "gam_edf": 2.0072043809308058,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 3.5316930027494298,
-        "p": 0.316674847948248,
+        "chi2": 2.5938501046009588,
+        "p": 0.4585687231972604,
         "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -1.0006405502220916,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -575,7 +575,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "log1p",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -600,16 +600,16 @@
           "linear_log_loss": 0.32185313680624345
         }
       },
-      "gam_edf": 2.0014036461649183,
+      "gam_edf": 2.448469095253225,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 0.3982972524572759,
-        "p": 0.9405940176318571,
+        "chi2": 3.1627218288893815,
+        "p": 0.36721069217395697,
         "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -0.48011547479287303,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": true
@@ -618,7 +618,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -643,16 +643,16 @@
           "linear_log_loss": 0.6583564538238372
         }
       },
-      "gam_edf": 5.54596773009194,
-      "gam_smooth_p": 0.0,
+      "gam_edf": 2.326372571006508,
+      "gam_smooth_p": 0.03893311041296732,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 13.69743883369723,
-        "p": 0.0033473020825386677,
-        "linear": false
+        "chi2": 3.1605344027147373,
+        "p": 0.36753003711927984,
+        "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -172.76804773123686,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -876,7 +876,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -901,16 +901,16 @@
           "linear_log_loss": 0.20089588234151598
         }
       },
-      "gam_edf": 2.0002546787853466,
+      "gam_edf": 2.00036991456425,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 0.2937511876820226,
-        "p": 0.9611993971703142,
+        "chi2": 1.8945273040682575,
+        "p": 0.5945838127675607,
         "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -0.7764588411930787,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -919,7 +919,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "log1p",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -944,16 +944,16 @@
           "linear_log_loss": 0.5433364868523417
         }
       },
-      "gam_edf": 3.985689595925069,
+      "gam_edf": 7.392018024845101,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 8.138310269270962,
-        "p": 0.04323808217650816,
+        "chi2": 9.237610843062694,
+        "p": 0.026292979523608734,
         "linear": false
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": 0.09968049151597,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": true
@@ -962,7 +962,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -987,16 +987,16 @@
           "linear_log_loss": 0.18616848451130527
         }
       },
-      "gam_edf": 2.0002103995560376,
+      "gam_edf": 2.000305667800636,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 0.5622136927067309,
-        "p": 0.9050255127671407,
+        "chi2": 2.3543568198075997,
+        "p": 0.5021876320299441,
         "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -0.6474007671373618,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -1005,7 +1005,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -1030,16 +1030,16 @@
           "linear_log_loss": 0.20375825181845889
         }
       },
-      "gam_edf": 2.0000884638940564,
+      "gam_edf": 2.0003627364203815,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 0.42802178303251753,
-        "p": 0.9343949164516648,
+        "chi2": 2.328859963879953,
+        "p": 0.5070146611597481,
         "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -0.31952144378595426,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": true
@@ -1076,7 +1076,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -1101,16 +1101,16 @@
           "linear_log_loss": 0.43463970632484145
         }
       },
-      "gam_edf": 2.002428916383452,
+      "gam_edf": 2.1506646172134802,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 2.383313963211538,
-        "p": 0.496748281222568,
+        "chi2": 3.1221866140043426,
+        "p": 0.37316736450686205,
         "linear": true
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -3.3461358625559634,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false
@@ -1119,7 +1119,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "yeo_johnson",
+      "transformation": "sqrt",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -1144,16 +1144,16 @@
           "linear_log_loss": 0.3513402567934524
         }
       },
-      "gam_edf": 3.9624523554809916,
+      "gam_edf": 4.766543946014368,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 14.970832022420675,
-        "p": 0.0018417454205531057,
+        "chi2": 20.92176602400064,
+        "p": 0.00010928888761956826,
         "linear": false
       },
       "centering_constant": null,
-      "power_lambda": -1.9333148416083294,
+      "power_lambda": null,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": true
@@ -1162,7 +1162,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -1187,16 +1187,16 @@
           "linear_log_loss": 0.22430872263827165
         }
       },
-      "gam_edf": 2.109870867029676,
+      "gam_edf": 3.076911415506706,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 3.1502063355982646,
-        "p": 0.369041071852036,
-        "linear": true
+        "chi2": 6.812006596151922,
+        "p": 0.07813737212030387,
+        "linear": false
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -3.6079732685769135,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": true
@@ -1205,7 +1205,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -1230,16 +1230,16 @@
           "linear_log_loss": 0.5658984770315317
         }
       },
-      "gam_edf": 2.602569770858491,
+      "gam_edf": 4.940180791590814,
       "gam_smooth_p": 0.0,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 7.137109785105792,
-        "p": 0.06765366946455796,
+        "chi2": 20.366697277834316,
+        "p": 0.00014248391427771774,
         "linear": false
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -5.4781512131519285,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": true
@@ -1248,7 +1248,7 @@
       "variable_type": "continuous",
       "missing_rule": "reject_missing",
       "missing_train_count": 0,
-      "transformation": "raw",
+      "transformation": "yeo_johnson",
       "functional_form": "linear",
       "encoding": "numeric",
       "candidate_screen": {
@@ -1273,16 +1273,16 @@
           "linear_log_loss": 0.6109863465753493
         }
       },
-      "gam_edf": 2.006070196923121,
-      "gam_smooth_p": 0.0,
+      "gam_edf": 3.6367883040340345,
+      "gam_smooth_p": 1.1102230246251565e-16,
       "gam_p_interpretation": "Approximate smooth-term association p-value, not a test of nonlinearity; smoothing is estimated.",
       "lrt": {
-        "chi2": 4.90912146959666,
-        "p": 0.17857395732351533,
-        "linear": true
+        "chi2": 12.689045597304624,
+        "p": 0.005359674320507827,
+        "linear": false
       },
       "centering_constant": null,
-      "power_lambda": null,
+      "power_lambda": -26.60521982028796,
       "n_knots": null,
       "decision_rationale": "Preprocessing selects the variable transformation; the final model uses the selected transformed variable as a linear term. GAM and LRT results are retained for audit.",
       "selected": false

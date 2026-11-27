@@ -64,7 +64,7 @@ def finish(fig, caption):
     caption_lines = textwrap.fill(caption, width=112 if wide else 53)
     lines = len(caption_lines.splitlines())
     footer = (lines * 10.4 + 7) / (72 * fig.get_figheight())
-    fig.tight_layout(pad=0.65, rect=(0, footer, 1, 1))
+    fig.tight_layout(pad=0.75, rect=(0, footer, 1, 1))
     fig.text(0.04, 0.025, caption_lines, ha="left", va="bottom",
              fontsize=8, linespacing=1.3, color=CELL_COLORS[3])
     return fig

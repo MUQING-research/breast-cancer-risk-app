@@ -2,7 +2,14 @@
 # - Role: Run leakage-safe breast-cancer EDA and preprocessing.
 # - Workflow: Fit transformations on training data and export the design matrix and preprocessing decisions.
 # - Design note: Preserve the training-only boundary for every data-dependent choice.
-"""Offline, training-only diagnostics and fitted model design construction."""
+"""Offline, training-only diagnostics and fitted model design construction.
+
+The module is called after the breast-cancer train/test split.  It screens
+candidate transformations and functional forms using training rows only,
+stores the resulting decisions, and builds the transformer used by the final
+logistic-regression pipeline.  Test rows are never used to estimate a
+transform, a centering constant, a spline basis, or a diagnostic threshold.
+"""
 from __future__ import annotations
 
 import json
@@ -41,6 +48,13 @@ CELL_COLORS = [
 # Inputs: name. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def transformation(name):
+    """Return the sklearn transformer associated with a named rule.
+
+    The identity rule preserves the original measurement, ``log1p`` and
+    ``sqrt`` handle positive right-skewed variables, and Yeo-Johnson can handle
+    a wider range of finite values.  The returned object is fitted later by
+    the caller, so this factory itself does not inspect any data.
+    """
     if name == 'log1p':
         return FunctionTransformer(np.log1p, feature_names_out='one-to-one')
     if name == 'sqrt':
@@ -50,10 +64,66 @@ def transformation(name):
     return FunctionTransformer(feature_names_out='one-to-one')
 
 
+# Function guide: select_transformation_rule is responsible for choose a
+# distribution-stabilising transformation without using the outcome.
+def select_transformation_rule(raw: np.ndarray) -> str:
+    """Choose a transformation from predictor distribution only.
+
+    Functional-form diagnostics may use the outcome, but a marginal
+    transformation rule should not.  Keeping this choice outcome-agnostic
+    permits it to be refitted inside validation folds without target leakage.
+    """
+    raw_skew = float(stats.skew(raw[:, 0], bias=False))
+    if abs(raw_skew) < 0.5:
+        return 'raw'
+    candidates = ['yeo_johnson']
+    if float(np.min(raw)) >= 0.0:
+        candidates = ['log1p', 'sqrt', *candidates]
+    candidates = [
+        candidate for candidate in candidates
+        if abs(float(stats.skew(
+            transformation(candidate).fit_transform(raw)[:, 0], bias=False
+        ))) < abs(raw_skew) * 0.9
+    ]
+    if not candidates:
+        return 'raw'
+    return min(
+        candidates,
+        key=lambda candidate: abs(float(stats.skew(
+            transformation(candidate).fit_transform(raw)[:, 0], bias=False
+        ))),
+    )
+
+
+# Function guide: transformation_rules is responsible for derive fold-local
+# predictor transformation rules.
+def transformation_rules(X) -> dict[str, dict[str, str]]:
+    """Return distribution-only transformation choices for each predictor.
+
+    This lightweight helper is deliberately separate from full EDA so nested
+    validation can refit every transformation rule within its outer training
+    fold without running outcome-based plotting diagnostics repeatedly.
+    """
+    return {
+        name: {'transformation': select_transformation_rule(
+            X[[name]].to_numpy(dtype=float))}
+        for name in X.columns
+    }
+
+
 # Function guide: _linear_fit is responsible for perform fit.
 # Inputs: values, target. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _linear_fit(values, target):
+    """Fit an unpenalized linear logistic reference and return its log loss.
+
+    Robust scaling is included so the comparison is numerically stable across
+    morphology measurements with different units.  The fitted model is used
+    as the linear reference for the LRT and diagnostic plots; it is not the
+    final deployed estimator.
+    """
+    # Keep scaling inside the reference pipeline so the same operation is
+    # applied whenever the helper is called for a different candidate.
     fitted = Pipeline([
         ('scale', RobustScaler()),
         ('model', LogisticRegression(penalty=None, max_iter=5000, tol=1e-8)),
@@ -66,7 +136,16 @@ def _linear_fit(values, target):
 # Inputs: values, target. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _lrt(values, target):
+    """Compare a linear logistic term with a three-knot cubic spline.
+
+    The likelihood-ratio statistic is based on the difference in training
+    log-loss values.  A small p-value indicates that the richer spline fits
+    the observed training relationship better, but the result is retained as
+    a diagnostic and does not override the caller's ``linear_only`` policy.
+    """
     linear, loss = _linear_fit(values, target)
+    # Fit the richer model on exactly the same rows and target as the linear
+    # reference so the two likelihoods are directly comparable.
     spline = SplineTransformer(n_knots=3, degree=3, include_bias=False)
     basis = spline.fit_transform(values)
     _, spline_loss = _linear_fit(basis, target)
@@ -88,9 +167,14 @@ def screen_variables(X_train, y_train, linear_only=False):
     """
     from pygam import LogisticGAM, s
 
+    # The model is evaluated with malignancy as the positive class.  The source
+    # dataset labels malignant=0 and benign=1, so invert the training target
+    # for the logistic diagnostics.
     target = 1 - np.asarray(y_train, dtype=int)
     decisions, plot_data, summaries = {}, {}, []
     for name in X_train.columns:
+        # Inspect one predictor at a time.  Every candidate transformation is
+        # fitted on the training values for this variable only.
         raw = X_train[[name]].to_numpy(dtype=float)
         raw_skew = float(stats.skew(raw[:, 0], bias=False))
         candidates = ['raw']
@@ -98,6 +182,8 @@ def screen_variables(X_train, y_train, linear_only=False):
             candidates += ['log1p', 'sqrt', 'yeo_johnson']
         reports, fitted = {}, {}
         for candidate in candidates:
+            # Candidate screening balances distributional improvement against
+            # an improvement in the linear log-loss relationship.
             transformer = transformation(candidate)
             values = transformer.fit_transform(raw)
             _, loss = _linear_fit(values, target)
@@ -107,22 +193,22 @@ def screen_variables(X_train, y_train, linear_only=False):
                 'linear_log_loss': loss,
             }
             fitted[candidate] = (transformer, values)
-        choice = 'raw'
-        acceptable = [
-            candidate for candidate in candidates if candidate != 'raw'
-            and abs(reports[candidate]['skewness']) < abs(raw_skew) * 0.9
-            and 2 * len(target) * (reports['raw']['linear_log_loss']
-                                   - reports[candidate]['linear_log_loss']) > 2
-        ]
-        if acceptable:
-            choice = min(acceptable, key=lambda item: reports[item]['linear_log_loss'])
+        # Select transformations from the predictor distribution alone.  The
+        # outcome-dependent losses remain in the EDA report, but do not decide
+        # the deployed representation or leak labels into validation folds.
+        choice = select_transformation_rule(raw)
         transformer, values = fitted[choice]
+        # Evaluate the selected transformation with both the spline LRT and a
+        # GAM.  These two diagnostics are recorded separately because the GAM
+        # smooth p-value is an approximate association diagnostic.
         statistic, lrt_p, linear = _lrt(values, target)
         gam = LogisticGAM(s(0, n_splines=10)).gridsearch(
             values, target, progress=False)
         edf = float(gam.statistics_['edof'])
         smooth_p = float(gam.statistics_['p_values'][0])
         if linear_only:
+            # The deployed breast model intentionally uses transformed linear
+            # terms only, while retaining nonlinear evidence for the audit log.
             form = 'linear'
         elif edf <= 1.3 or smooth_p >= 0.10:
             form = 'linear'
@@ -130,6 +216,8 @@ def screen_variables(X_train, y_train, linear_only=False):
             form = 'quadratic'
         else:
             form = 'spline'
+        # Store a smooth plotting grid and empirical logit summaries without
+        # changing the final model specification.
         grid_raw = np.linspace(raw.min(), raw.max(), 100)
         grid = transformer.transform(grid_raw.reshape(-1, 1))
         probability = np.clip(gam.predict_mu(grid), 1e-9, 1 - 1e-9)
@@ -184,9 +272,17 @@ def screen_variables(X_train, y_train, linear_only=False):
 # Inputs: selected_features, decisions. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def build_design_matrix(selected_features, decisions):
-    """Apply preprocessing transformations and return linear model terms only."""
+    """Build the final fold-local transformer for selected raw features.
+
+    Each selected feature receives its own transformation pipeline.  The
+    ColumnTransformer drops all unselected columns and returns one transformed
+    term per retained feature, allowing the downstream L2 logistic model to
+    use a linear predictor on the chosen transformation scale.
+    """
     transformers = []
     for index, name in enumerate(selected_features):
+        # The feature index refers to the selected raw matrix passed by the
+        # final model search; the decision determines its fitted transformation.
         steps = [('transform', transformation(decisions[name]['transformation']))]
         transformers.append((f'feature{index}', Pipeline(steps), [index]))
     return ColumnTransformer(transformers, remainder='drop', verbose_feature_names_out=True)
@@ -196,9 +292,17 @@ def build_design_matrix(selected_features, decisions):
 # Inputs: X_train, target, decisions, plot_data, summaries, output_dir. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def export_diagnostics(X_train, target, decisions, plot_data, summaries, output_dir):
-    """Export training-only diagnostics; all categorical routes are inapplicable."""
+    """Export training-only figures, summaries, and collinearity flags.
+
+    All outputs are descriptive artifacts for model review.  The training
+    matrix is used deliberately because the model specification and the
+    preprocessing decisions were fitted before this export; no test rows are
+    read by this function.
+    """
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    # Save the scalar summary table first so downstream audits can consume it
+    # even when figure rendering is unavailable.
     pd.DataFrame(summaries).to_csv(output_dir / 'eda_summary_stats.csv', index=False)
     n_columns, n_rows = 3, int(np.ceil(X_train.shape[1] / 3))
     for mode, filename in [('histogram', 'eda_continuous_histograms.png'),
@@ -208,12 +312,16 @@ def export_diagnostics(X_train, target, decisions, plot_data, summaries, output_
             ax = axes.flat[index]
             values = X_train[name].to_numpy()
             if mode == 'histogram':
+                # Overlay class-specific density histograms using the required
+                # malignant/benign label mapping.
                 bins = np.histogram_bin_edges(values, bins=20)
                 for outcome, label in ((0, 'Malignant'), (1, 'Benign')):
                     ax.hist(values[np.asarray(target) == outcome], bins=bins, density=True,
                             color=CELL_COLORS[outcome], alpha=0.5, edgecolor='none', label=label)
                 ax.set_ylabel('Density')
             else:
+                # Plot a Normal QQ reference and annotate the same summary
+                # statistics used by the preprocessing decision log.
                 (theoretical, observed), (slope, intercept, _) = stats.probplot(values)
                 ax.plot(theoretical, observed, 'o', markersize=4, color=CELL_COLORS[0])
                 ax.plot(theoretical, slope * theoretical + intercept, color=CELL_COLORS[1], lw=1)
@@ -241,6 +349,9 @@ def export_diagnostics(X_train, target, decisions, plot_data, summaries, output_
     plt.tight_layout()
     fig.savefig(output_dir / 'eda_linearity_categorical.png', dpi=300)
     plt.close(fig)
+    # Continuous predictors use Pearson and Spearman screening matrices.  A
+    # high absolute value flags possible collinearity but does not trigger an
+    # automatic feature deletion.
     pearson, spearman = X_train.corr(), X_train.corr(method='spearman')
     fig, ax = plt.subplots(figsize=(18, 18))
     ax.imshow(pearson, cmap='RdBu_r', vmin=-1, vmax=1)

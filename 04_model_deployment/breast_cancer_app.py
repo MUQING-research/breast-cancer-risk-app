@@ -3,6 +3,19 @@ breast_cancer_app.py — Breast Cancer Classification
 Two-stage pipeline: (1) LASSO (lambda-1SE, 5-fold CV); (2) L2-regularized linear logistic regression
 Wisconsin Breast Cancer Dataset (sklearn) · N=569 · 30 features
 Cell Press visual style · Research & educational use only
+
+Modeling notes
+--------------
+The source dataset encodes malignant cases as target=0 and benign cases as
+target=1.  The fitted estimators therefore produce P(benign); the prediction
+workflow converts that probability to P(malignant) whenever clinical metrics
+or the user-facing classification use malignancy as the positive class.
+
+The training workflow uses a stratified 80/20 split.  Variable screening,
+feature selection, preprocessing, regularization tuning, and threshold
+selection are fitted on the training partition only.  The saved bundle stores
+fitted estimators and summary artifacts, but never stores the original feature
+matrix, so deployment can score new measurements without shipping patient rows.
 """
 # Module guide:
 # - Role: Define the deployed breast-cancer Shiny application, prediction workflow, and diagnostics.
@@ -112,7 +125,7 @@ plt.rcParams.update({
 
 # ── 1. Model training ────────────────────────────────────────────────────────
 _BUNDLE_PATH = Path(__file__).parent / "breast_cancer_model_bundle.pkl"
-BUNDLE_SCHEMA_VERSION = 6
+BUNDLE_SCHEMA_VERSION = 7
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 for _source_dir in (
     _REPO_ROOT / "01_data_cleaning",
@@ -127,10 +140,29 @@ for _source_dir in (
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _threshold_metrics(y_true: np.ndarray, p_benign: np.ndarray,
                        threshold: float = 0.5) -> dict[str, float]:
-    """Evaluate a decision rule with malignancy as the positive class."""
+    """Evaluate a probability threshold with malignancy as the positive class.
+
+    The sklearn target uses ``0`` for malignant and ``1`` for benign, while
+    ``p_benign`` is the second-column probability returned by the logistic
+    model.  The conversion below makes the confusion matrix clinically
+    oriented: a true positive is a malignant case correctly flagged, and a
+    false negative is a malignant case missed by the threshold.
+
+    The returned dictionary contains the four confusion-matrix cells plus
+    accuracy, sensitivity, specificity, PPV, NPV, and F1.  Every division is
+    guarded so that a metric remains defined when a small evaluation subset
+    contains no observations in a required denominator.
+    """
+    # Re-express the dataset label so malignant disease is the positive class.
     y_malignant = (np.asarray(y_true) == 0).astype(int)
+
+    # Convert the model's benign probability to the probability used by the
+    # decision rule and apply the requested cutoff.
     p_malignant = 1.0 - np.asarray(p_benign, dtype=float)
     pred_malignant = (p_malignant >= threshold).astype(int)
+
+    # Supplying both labels keeps the confusion-matrix shape stable even when
+    # one class is absent from a particular split or filtered subset.
     tn, fp, fn, tp = confusion_matrix(
         y_malignant, pred_malignant, labels=[0, 1]).ravel()
     return {
@@ -148,7 +180,17 @@ def _threshold_metrics(y_true: np.ndarray, p_benign: np.ndarray,
 # Inputs: encoded target labels and predicted benign probabilities.
 # Outputs: the threshold that maximizes sensitivity plus specificity minus one.
 def _youden_threshold(y_true: np.ndarray, p_benign: np.ndarray) -> float:
-    """Select the Youden-index threshold with malignancy as the positive class."""
+    """Select the training-only cutoff that maximizes the Youden index.
+
+    The Youden index is ``sensitivity + specificity - 1`` and is equivalent
+    to ``true_positive_rate - false_positive_rate`` on the ROC curve.  This
+    helper receives benign probabilities from the model, converts them to
+    malignancy probabilities, and returns the best finite ROC threshold.  It
+    must be called with training predictions only; the chosen value is then
+    locked before test-set evaluation to avoid threshold leakage.
+    """
+    # ROC labels and scores must use the same positive-class convention as the
+    # displayed clinical metrics.
     y_malignant = (np.asarray(y_true) == 0).astype(int)
     p_malignant = 1.0 - np.asarray(p_benign, dtype=float)
     false_positive_rate, true_positive_rate, thresholds = roc_curve(
@@ -165,7 +207,18 @@ def _youden_threshold(y_true: np.ndarray, p_benign: np.ndarray) -> float:
 # Inputs: the component state. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _lasso_cv_search(X, y, candidates, cv):
-    """Refit preprocessing inside every CV training fold."""
+    """Tune the L1 feature-selection model with leakage-safe CV.
+
+    ``C`` is the inverse regularization strength in scikit-learn, so smaller
+    values impose a stronger L1 penalty and produce a sparser coefficient
+    vector.  Robust scaling is inside the pipeline deliberately: GridSearchCV
+    refits the scaler separately in each cross-validation training fold rather
+    than allowing validation-fold distributions to influence preprocessing.
+    ROC AUC is used for model selection because it evaluates ranking quality
+    without depending on a single probability cutoff.
+    """
+    # Keeping the scaler and LASSO estimator in one pipeline guarantees that
+    # every candidate and every CV fold receives fold-local preprocessing.
     search = GridSearchCV(
         Pipeline([
             ("scaler", RobustScaler()),
@@ -183,9 +236,20 @@ def _lasso_cv_search(X, y, candidates, cv):
 # Inputs: the component state. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _final_model_cv_search(X, y, selected_features, decisions, candidates, cv):
-    """Tune the final regularized model with fold-local design preprocessing."""
+    """Tune the final L2 logistic model after LASSO feature selection.
+
+    The design transformer applies the preprocessing decisions produced by the
+    training-set EDA stage, such as a log transform or a centered quadratic
+    term.  It is placed inside the CV pipeline so those decisions are fitted
+    again within each training fold.  The final estimator uses L2 regularized
+    logistic regression, which stabilizes coefficients when morphology
+    measurements remain correlated after feature selection.
+    """
     from eda_and_preprocessing import build_design_matrix
 
+    # The order of operations is: raw selected features -> design transform ->
+    # robust scaling -> L2 logistic regression.  The fitted pipeline is later
+    # serialized and reused unchanged for individual and batch predictions.
     search = GridSearchCV(
         Pipeline([
             ("design", build_design_matrix(selected_features, decisions)),
@@ -201,11 +265,93 @@ def _final_model_cv_search(X, y, selected_features, decisions, candidates, cv):
     return search.fit(X, y)
 
 
+# Function guide: _nested_final_model_cv is responsible for tune the final
+# regularisation parameter with fold-local feature selection and preprocessing.
+def _nested_final_model_cv(X, y, lasso_candidates, final_candidates, cv):
+    """Return fold-local CV scores for the complete deployment workflow.
+
+    Each outer validation fold derives its transformation rules, LASSO
+    one-standard-error feature set, and final ridge model using only that
+    fold's training rows.  This prevents the final-model tuning summary from
+    benefiting from variables or transformations selected with validation-row
+    outcomes.
+    """
+    from eda_and_preprocessing import build_design_matrix, transformation_rules
+
+    scores = np.full((cv.n_splits, len(final_candidates)), np.nan, dtype=float)
+    feature_names = list(X.columns)
+    for fold_index, (fit_index, validation_index) in enumerate(cv.split(X, y)):
+        X_fit = X.iloc[fit_index]
+        X_validation = X.iloc[validation_index]
+        y_fit = np.asarray(y)[fit_index]
+        y_validation = np.asarray(y)[validation_index]
+
+        # The LASSO penalty is selected inside the outer training fold before
+        # its non-zero coefficients define the fold-specific feature set.
+        inner_cv = StratifiedKFold(
+            n_splits=5, shuffle=True, random_state=42 + fold_index)
+        lasso_search = _lasso_cv_search(
+            X_fit.to_numpy(), y_fit, lasso_candidates, inner_cv)
+        inner_scores = np.asarray([
+            lasso_search.cv_results_[f"split{i}_test_score"]
+            for i in range(inner_cv.n_splits)
+        ])
+        inner_mean = inner_scores.mean(axis=0)
+        inner_se = inner_scores.std(axis=0, ddof=1) / np.sqrt(inner_cv.n_splits)
+        best_index = int(np.argmax(inner_mean))
+        cutoff = inner_mean[best_index] - inner_se[best_index]
+        lasso_c = float(lasso_candidates[np.where(inner_mean >= cutoff)[0][0]])
+        lasso = Pipeline([
+            ("scaler", RobustScaler()),
+            ("lasso", LogisticRegression(
+                penalty="l1", solver="liblinear", C=lasso_c,
+                max_iter=5000, random_state=42,
+            )),
+        ]).fit(X_fit.to_numpy(), y_fit)
+        selected = [
+            name for name, coefficient in zip(
+                feature_names, lasso.named_steps["lasso"].coef_[0])
+            if coefficient != 0
+        ]
+        if not selected:
+            raise ValueError("Nested LASSO selected no predictors in a validation fold.")
+
+        # Distribution-only transform rules are refitted on this outer
+        # training fold.  The fitted transformers and scaler remain inside
+        # each candidate pipeline.
+        rules = transformation_rules(X_fit)
+        X_fit_selected = X_fit[selected].to_numpy()
+        X_validation_selected = X_validation[selected].to_numpy()
+        for candidate_index, final_c in enumerate(final_candidates):
+            pipeline = Pipeline([
+                ("design", build_design_matrix(selected, rules)),
+                ("scaler", RobustScaler()),
+                ("lr", LogisticRegression(
+                    penalty="l2", solver="lbfgs", C=float(final_c),
+                    max_iter=5000, tol=1e-8, random_state=42,
+                )),
+            ])
+            pipeline.fit(X_fit_selected, y_fit)
+            scores[fold_index, candidate_index] = roc_auc_score(
+                y_validation, pipeline.predict_proba(X_validation_selected)[:, 1])
+    return scores.mean(axis=0), scores.std(axis=0, ddof=1) / np.sqrt(cv.n_splits)
+
+
 # Function guide: _hosmer_lemeshow is responsible for compute the Hosmer-Lemeshow calibration statistic.
 # Inputs: the component state. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _hosmer_lemeshow(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10):
-    """Hosmer-Lemeshow goodness-of-fit test (decile-of-risk)."""
+    """Compute a grouped Hosmer-Lemeshow calibration statistic.
+
+    Patients are sorted into approximately equal-sized probability groups.
+    Within each group, observed positive cases are compared with the sum of
+    predicted positive probabilities.  The returned p-value is a diagnostic
+    for disagreement between observed and expected counts; it is not proof of
+    calibration when the p-value is large, and its value depends on the chosen
+    number of groups.
+    """
+    # Quantile cut points can repeat when many predictions are identical.  Use
+    # unique cut points so digitization never creates empty artificial bins.
     q = np.unique(np.percentile(y_prob, np.linspace(0, 100, n_bins + 1)))
     q[-1] += 1e-8
     bins = np.digitize(y_prob, q[1:-1])
@@ -216,6 +362,8 @@ def _hosmer_lemeshow(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10):
         if mask.sum() == 0:
             continue
         n_groups += 1
+        # Compare observed and expected positive and negative counts.  Terms
+        # with a near-zero expected count are skipped to avoid unstable ratios.
         n_b  = mask.sum()
         obs  = float(y_true[mask].sum())
         exp  = float(y_prob[mask].sum())
@@ -234,8 +382,17 @@ def _hosmer_lemeshow(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10):
 # Inputs: the component state. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _compute_vif(X_sc: np.ndarray, names: list[str]) -> dict[str, float]:
+    """Calculate variance inflation factors for the supplied design columns.
+
+    For each column, regress that column on all remaining columns and compute
+    ``VIF = 1 / (1 - R^2)``.  The calculation is a collinearity diagnostic for
+    the fitted design matrix; it is not used by this workflow to remove
+    variables automatically after the model has been selected.
+    """
     result: dict[str, float] = {}
     for i, nm in enumerate(names):
+        # Leave-one-column-out regression measures how well the other terms
+        # can reconstruct the current term.
         y_ = X_sc[:, i]
         X_ = np.delete(X_sc, i, axis=1)
         r2 = LinearRegression().fit(X_, y_).score(X_, y_) if X_.shape[1] else 0.0
@@ -247,10 +404,29 @@ def _compute_vif(X_sc: np.ndarray, names: list[str]) -> dict[str, float]:
 # Inputs: the component state. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
-    """Train full pipeline; return bundle dict — no raw DataFrames."""
+    """Train the complete classifier and assemble a deployment-safe bundle.
+
+    The pipeline has two modeling stages:
+
+    1. An L1-regularized logistic model selects a parsimonious subset of the
+       30 morphology measurements using five-fold stratified CV and the
+       one-standard-error rule.
+    2. An L2-regularized logistic model is refit on the selected variables
+       after the training-set functional-form decisions are applied.
+
+    This function also computes train/test diagnostics and packages only
+    fitted estimators, labels, predictions, metrics, and plotting artifacts.
+    Raw feature matrices are intentionally kept local and are not returned in
+    the bundle, because the bundle is loaded by the deployed application.
+    """
+    # Fix all stochastic operations used by this module.  The explicit random
+    # state is repeated in the estimators and splitters below for reproducibility.
     _seed = 42
     np.random.seed(_seed)
 
+    # Use the cleaned project table when supplied by the application startup
+    # path; otherwise fall back to sklearn's canonical reference dataset for
+    # local development and tests.
     _data = load_breast_cancer()
     if cleaned_table is None:
         X_all = pd.DataFrame(_data.data, columns=_data.feature_names)
@@ -258,6 +434,9 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
     else:
         X_all = cleaned_table[list(_data.feature_names)].copy()
         y_all = cleaned_table["target"].copy()
+    # Nuclear morphology measurements are expected to be finite and
+    # non-negative.  Fail early rather than allowing invalid values to affect
+    # scaling, feature selection, or probability calibration.
     if not np.isfinite(X_all.to_numpy(dtype=float)).all() or (X_all < 0).any().any():
         raise ValueError("Training features must be finite, non-negative measurements.")
     if set(y_all.unique()) != {0, 1}:
@@ -265,6 +444,9 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
     _n_malignant = int((y_all == 0).sum())
     _n_benign    = int((y_all == 1).sum())
 
+    # Hold out 20% with stratification so both outcome classes are represented
+    # in a stable proportion.  No learned preprocessing is performed before
+    # this split.
     X_train, X_test, y_train, y_test = train_test_split(
         X_all, y_all, test_size=0.2, random_state=_seed, stratify=y_all)
     _y_tr = y_train.values.astype(int)
@@ -274,6 +456,9 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
     _N_TRAIN = len(_y_tr)
     _N_TEST  = len(_y_te)
 
+    # Functional-form screening and all diagnostic summaries are fitted on the
+    # training partition.  The resulting decisions are later embedded in the
+    # final pipeline and applied unchanged to the test partition.
     from eda_and_preprocessing import screen_variables, build_design_matrix, export_diagnostics
     _decisions, _all_plot_data, _summary = screen_variables(
         X_train, _y_tr, linear_only=True)
@@ -283,7 +468,8 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
     ))
     export_diagnostics(X_train, _y_tr, _decisions, _all_plot_data, _summary, _audit_dir)
 
-    # Stage 1 — LASSO with 5-fold CV
+    # Stage 1: use LASSO for supervised feature selection.  The candidate grid
+    # is expressed in C=1/lambda; larger C means weaker shrinkage.
     _CS  = np.logspace(-4, 2, 60)
     _cv  = StratifiedKFold(n_splits=5, shuffle=True, random_state=_seed)
     _search = _lasso_cv_search(X_train.values, _y_tr, _CS, _cv)
@@ -292,14 +478,19 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
     ])
     _mean_auc  = _cv_scores.mean(axis=0)
     _se_auc    = _cv_scores.std(axis=0, ddof=1) / np.sqrt(_cv_scores.shape[0])
+    # Locate the best mean CV AUC and its standard error across the five folds.
     _idx_min   = int(np.argmax(_mean_auc))
     _c_min     = _CS[_idx_min]
     _thr_1se   = _mean_auc[_idx_min] - _se_auc[_idx_min]
+    # Choose the strongest regularization within one standard error of the
+    # best score.  Because the grid is ordered from strong to weak shrinkage,
+    # the first qualifying index gives the more parsimonious model.
     _idx_1se   = int(np.where(_mean_auc >= _thr_1se)[0][0])
     _c_1se     = _CS[_idx_1se]
     _nz_min = int((_search.best_estimator_.named_steps["lasso"].coef_[0] != 0).sum())
 
-    # Refit at λ1se
+    # Refit the LASSO pipeline at the one-standard-error value on all training
+    # rows, then retain only coefficients that are non-zero at that setting.
     _pipe_lasso = Pipeline([
         ("scaler", RobustScaler()),
         ("lasso",  LogisticRegression(
@@ -319,20 +510,23 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
     _sel_idx   = [_feat_names.index(f) for f in _sel_cols]
     _lasso_coef = {f: float(_lc[i]) for f, i in zip(_sel_cols, np.where(_sel_mask)[0])}
 
-    # Stage 2 - regularized linear logistic regression on processed features
+    # Stage 2: tune the final L2 logistic regression on the selected features.
+    # This stage estimates the final functional-form transformer, scaler, and
+    # regularized classifier together inside training-only CV.
     X_tr_sel = X_train[_sel_cols].values
     X_te_sel = X_test[_sel_cols].values
     _FINAL_CS = np.logspace(-4, 2, 25)
-    _final_search = _final_model_cv_search(
-        X_tr_sel, _y_tr, _sel_cols, _decisions, _FINAL_CS, _cv)
-    _final_cv_scores = np.asarray([
-        _final_search.cv_results_[f"split{i}_test_score"]
-        for i in range(_cv.n_splits)
-    ])
-    _final_mean_auc = _final_cv_scores.mean(axis=0)
-    _final_se_auc = _final_cv_scores.std(axis=0, ddof=1) / np.sqrt(_final_cv_scores.shape[0])
-    _final_c = float(_final_search.best_params_["lr__C"])
-    _pipe_lr = _final_search.best_estimator_
+    _final_mean_auc, _final_se_auc = _nested_final_model_cv(
+        X_train, _y_tr, _CS, _FINAL_CS, _cv)
+    _final_c = float(_FINAL_CS[int(np.argmax(_final_mean_auc))])
+    _pipe_lr = Pipeline([
+        ("design", build_design_matrix(_sel_cols, _decisions)),
+        ("scaler", RobustScaler()),
+        ("lr", LogisticRegression(
+            penalty="l2", solver="lbfgs", C=_final_c, max_iter=5000,
+            tol=1e-8, random_state=_seed,
+        )),
+    ]).fit(X_tr_sel, _y_tr)
 
     _lr_coef = _pipe_lr.named_steps["lr"].coef_[0]
     _lr_int  = float(_pipe_lr.named_steps["lr"].intercept_[0])
@@ -340,6 +534,8 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
     _design_cols = [name.split("__", 1)[1] for name in _design_cols]
     _lr_coef_map = {f: float(_lr_coef[k]) for k, f in enumerate(_design_cols)}
 
+    # The model's probability column 1 is P(benign).  Keep this convention in
+    # the bundle, and explicitly invert it for malignancy-positive diagnostics.
     _prob_train = _pipe_lr.predict_proba(X_tr_sel)[:, 1]
     _prob_test  = _pipe_lr.predict_proba(X_te_sel)[:, 1]
     _auc_train  = roc_auc_score(_y_tr, _prob_train)
@@ -348,12 +544,18 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
     _fpr_te, _tpr_te, _ = roc_curve(1 - _y_te, 1 - _prob_test)
     _train_metrics = _threshold_metrics(_y_tr, _prob_train, 0.5)
     _test_metrics = _threshold_metrics(_y_te, _prob_test, 0.5)
+    # Select the operational malignancy threshold from training predictions
+    # only; the same cutoff is then evaluated once on the untouched test set.
     _youden_thr = _youden_threshold(_y_tr, _prob_train)
     _train_metrics_youden = _threshold_metrics(
         _y_tr, _prob_train, _youden_thr)
     _test_metrics_youden = _threshold_metrics(
         _y_te, _prob_test, _youden_thr)
 
+    # Brier loss is computed in the native target orientation (benign=1),
+    # which is equivalent to the squared error of P(malignant) against the
+    # malignancy indicator.  The test-set null Brier score uses the training
+    # prevalence as the no-feature reference forecast.
     _brier_train = float(brier_score_loss(_y_tr, _prob_train))
     _brier_test  = float(brier_score_loss(_y_te, _prob_test))
     _null_brier  = float(np.mean((_y_te - float(_y_tr.mean())) ** 2))
@@ -362,6 +564,9 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
         1 - _y_te, 1 - _prob_test, n_bins=10, strategy="quantile")
     _hl_chi2, _hl_p, _hl_df = _hosmer_lemeshow(1 - _y_te, 1 - _prob_test)
 
+    # Compute diagnostics on the exact design matrix seen by the final model.
+    # These diagnostics describe the selected specification; they do not alter
+    # the already-fitted model.
     _X_tr_design = _pipe_lr.named_steps["design"].transform(X_tr_sel)
     _X_tr_sc_sel = _pipe_lr.named_steps["scaler"].transform(_X_tr_design)
     _vif = _compute_vif(_X_tr_sc_sel, _design_cols)
@@ -369,7 +574,9 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
     _influence_summary = _review_influence(
         _X_tr_sc_sel, _y_tr, X_train, _audit_dir, _final_c)
 
-    # LASSO regularization path
+    # Refit a sequence of LASSO models on the training data to make the
+    # coefficient path visible in the app.  This is a visualization artifact,
+    # not a second opportunity to select the deployed model.
     _X_scaled   = _pipe_lasso.named_steps["scaler"].transform(X_train.values)
     _C_PATH     = np.logspace(-4, 2, 120)
     _LOG_C      = np.log10(_C_PATH)
@@ -380,7 +587,8 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
         _m.fit(_X_scaled, _y_tr)
         _PATH_COEFS[_i] = _m.coef_[0]
 
-    # Feature ranges (for sliders)
+    # Store training ranges and medians for safe UI defaults and comparison
+    # text.  These summaries are not used to transform uploaded values.
     _feat_ranges: dict[str, tuple[float, float, float]] = {}
     _train_medians: dict[str, float] = {}
     for f in _sel_cols:
@@ -398,6 +606,8 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
             if "center" in fitted.named_steps:
                 decision["centering_constant"] = float(fitted.named_steps["center"].mean_[0])
 
+    # Assemble the serializable artifact.  Notice that X_all, X_train, X_test,
+    # and any other row-level feature table are deliberately absent.
     return dict(
         BUNDLE_SCHEMA_VERSION=BUNDLE_SCHEMA_VERSION,
         TRAINING_METADATA={
@@ -407,9 +617,9 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
             "probability_arrays": "P(benign), converted for malignant-positive evaluation",
             "train_performance": "apparent; includes feature selection and refitting",
             "final_model": "L2-regularized linear logistic regression after training-set preprocessing",
-            "final_model_cv": "5-fold stratified training-only CV with fold-local design preprocessing",
+            "final_model_cv": "5-fold nested training-only CV with fold-local transformation rules, LASSO 1-SE feature selection, and ridge fitting",
             "final_model_C": _final_c,
-            "cv_performance": "LASSO selection and final-model regularization were tuned on training data only",
+            "cv_performance": "Nested CV is used only to tune ridge regularization; the held-out test set remains the final single-split evaluation",
             "threshold_selection": "Youden index selected on training predictions and locked before test evaluation",
             "default_threshold": _youden_thr,
             "limitations": ["GAM smooth p-values are approximate association tests, not tests of linearity; LRT is reported separately.",
@@ -456,8 +666,19 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
 # Inputs: the component state. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _review_influence(design, target, raw_train, output_dir, model_c) -> dict:
-    """Inspect extremes and approximate ridge-logistic influence."""
+    """Inspect extreme values and estimate regularized logistic influence.
+
+    The first part flags observations outside a three-IQR envelope for manual
+    review.  The second part computes approximate leverage and Cook's distance
+    from the weighted information matrix of a ridge-logistic refit.  These
+    diagnostics are deliberately descriptive: no observation is deleted or
+    winsorized automatically, because an extreme morphology measurement may be
+    a real high-risk case rather than a data-entry error.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Flag row-level extremes in the raw training measurements.  This test is
+    # only a review aid and does not change the samples used for fitting.
     q1, q3 = raw_train.quantile(0.25), raw_train.quantile(0.75)
     extreme = ((raw_train < q1 - 3 * (q3 - q1))
                | (raw_train > q3 + 3 * (q3 - q1)))
@@ -468,6 +689,8 @@ def _review_influence(design, target, raw_train, output_dir, model_c) -> dict:
         "decision": "All values are finite and non-negative; no verified data errors. Retain extreme observations and flag influence for review.",
     }
     try:
+        # Fit an auxiliary model on the already transformed design solely to
+        # obtain a stable working probability and the corresponding weights.
         design = np.asarray(design, dtype=float)
         fitted = LogisticRegression(
             penalty="l2", solver="lbfgs", C=float(model_c),
@@ -475,6 +698,8 @@ def _review_influence(design, target, raw_train, output_dir, model_c) -> dict:
         ).fit(design, np.asarray(target, dtype=int))
         probability = np.clip(
             fitted.predict_proba(design)[:, 1], 1e-8, 1.0 - 1e-8)
+        # Logistic IRLS weights are p(1-p).  Clipping avoids singular matrices
+        # when a fitted probability is extremely close to zero or one.
         weights = np.clip(probability * (1.0 - probability), 1e-8, None)
         design_with_intercept = np.column_stack([
             np.ones(len(design)), design])
@@ -483,11 +708,14 @@ def _review_influence(design, target, raw_train, output_dir, model_c) -> dict:
         penalty[0, 0] = 0.0
         information = weighted_design.T @ weighted_design + penalty
         covariance = np.linalg.pinv(information, rcond=1e-12)
+        # The diagonal of the weighted hat matrix is the approximate leverage.
         leverage = np.einsum(
             "ij,jk,ik->i", weighted_design, covariance, weighted_design)
         leverage = np.clip(leverage, 0.0, 1.0 - 1e-8)
         pearson = (np.asarray(target, dtype=float) - probability) / np.sqrt(weights)
         term_count = design_with_intercept.shape[1]
+        # Combine Pearson residual size and leverage into an approximate Cook's
+        # distance, using the regularized information matrix above.
         cooks = (pearson ** 2 * leverage) / (
             term_count * np.maximum(1.0 - leverage, 1e-8) ** 2)
         finite = np.isfinite(leverage) & np.isfinite(cooks)
@@ -513,15 +741,25 @@ def _review_influence(design, target, raw_train, output_dir, model_c) -> dict:
 # Inputs: the component state. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _startup_from_scratch() -> dict:
-    """Clean reference data before training; keep row-level exports local."""
+    """Build a fresh bundle when no compatible artifact is available.
+
+    Cleaning and row-level audit files are written to the local training cache.
+    Only the resulting fitted model and aggregate diagnostics are returned to
+    the caller, so the subsequent deployment bundle remains free of raw input
+    rows and raw feature matrices.
+    """
     output_dir = Path(os.environ.get(
         "BC_TRAINING_OUTPUT_DIR",
         str(_BUNDLE_PATH.parent / ".cache" / "training"),
     ))
     from clean_dataset import clean_breast_cancer_dataset
 
+    # Base cleaning standardizes the reference table before the model-specific
+    # train/test split and training-only preprocessing are performed.
     cleaned = clean_breast_cancer_dataset(output_dir)
     cleaned_path = output_dir / "breast_cancer_cleaned.csv"
+    # Reload the persisted cleaned table so startup follows the same file-based
+    # handoff used by the offline training command.
     bundle = _train_model_bundle(pd.read_csv(cleaned_path))
     decisions = {
         "metadata": bundle["TRAINING_METADATA"],
@@ -536,6 +774,12 @@ def _startup_from_scratch() -> dict:
 # Inputs: the component state. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _save_bundle(bundle: dict) -> None:
+    """Atomically persist the fitted deployment bundle.
+
+    Writing to a sibling temporary file and replacing the target prevents a
+    process interruption from leaving a partially written pickle that would be
+    loaded on the next application startup.
+    """
     _BUNDLE_PATH.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = _BUNDLE_PATH.with_suffix(".pkl.tmp")
     with temporary_path.open("wb") as handle:
@@ -550,12 +794,16 @@ print("=" * 56, flush=True)
 SEED = 42
 
 if _BUNDLE_PATH.exists() and os.environ.get("BC_FORCE_REBUILD") != "1":
+    # Normal deployment path: load the precomputed artifact and avoid fitting
+    # a model from raw data on every application start.
     print("  Loading bundle ...", flush=True)
     with open(_BUNDLE_PATH, "rb") as _f:
         _B = pickle.load(_f)
     if _B.get("BUNDLE_SCHEMA_VERSION") != BUNDLE_SCHEMA_VERSION:
         raise RuntimeError("Outdated model bundle. Run 03_model_training_and_evaluation/train_and_export_model_bundle.py before deployment.")
 else:
+    # Development or first-run path: train once, save the artifact, and use the
+    # same in-memory state as the normal bundle-loading path.
     print("  Training from scratch ...", flush=True)
     _B = _startup_from_scratch()
     _save_bundle(_B)
@@ -563,6 +811,9 @@ else:
 
 pipe_lasso   = _B["pipe_lasso"]
 pipe_lr      = _B["pipe_lr"]
+# The assignments below expose aggregate training artifacts to the Shiny UI.
+# They are not new fitted models; both prediction paths call the serialized
+# ``pipe_lr`` pipeline so preprocessing and coefficient application stay fixed.
 CS           = _B["CS"]
 MEAN_AUC     = _B["MEAN_AUC"]
 SE_AUC       = _B["SE_AUC"]
@@ -654,11 +905,21 @@ TRAIN_METRICS_05 = _threshold_metrics(y_tr, PROB_TRAIN, 0.5)
 # Inputs: the component state. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
 def _validated_predictors(frame: pd.DataFrame) -> np.ndarray:
-    """Validate data at the server boundary before model prediction."""
+    """Validate and order user measurements before model prediction.
+
+    The fitted pipeline expects the selected raw feature columns in the exact
+    order used during training.  This boundary rejects empty uploads, unknown
+    schemas, non-numeric values, missing values, non-finite values, and negative
+    morphology measurements before scikit-learn sees them.  It intentionally
+    does not standardize or apply the training transformations itself; those
+    operations remain inside the serialized ``pipe_lr`` pipeline.
+    """
     if frame.empty:
         raise ValueError("The CSV contains no data rows.")
     if len(frame) > 10000:
         raise ValueError("Upload at most 10,000 rows per batch.")
+    # Check the deployed feature contract before selecting columns.  Extra CSV
+    # columns are allowed so users can retain identifiers in batch files.
     missing = [name for name in SEL_COLS if name not in frame.columns]
     if missing:
         raise ValueError(f"Missing columns: {', '.join(missing)}")
@@ -666,6 +927,8 @@ def _validated_predictors(frame: pd.DataFrame) -> np.ndarray:
         selected = frame[SEL_COLS].apply(pd.to_numeric, errors="raise")
     except (ValueError, TypeError) as exc:
         raise ValueError("All required feature columns must contain numeric values.") from exc
+    # Convert once to a dense numeric matrix; the model pipeline then applies
+    # its saved design transformer and robust scaler.
     values = selected.to_numpy(dtype=float)
     if not np.isfinite(values).all():
         raise ValueError("Required features must contain finite values with no blanks or missing values.")
@@ -1207,38 +1470,20 @@ def _section_head(_kicker: str, title: str, copy: str) -> ui.Tag:
     )
 
 
-# Function guide: _hero_metadata is responsible for perform the hero metadata step.
+# Function guide: _dataset_metadata is responsible for display the dataset and split details.
 # Inputs: the component state. Outputs and side effects follow the routine contract.
 # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
-def _hero_metadata() -> ui.Tag:
-    return ui.tags.div(
-        ui.tags.span(ui.tags.strong(f"{N_TOTAL}"), " cases", class_="hero-meta-item"),
-        ui.tags.span(
-            ui.tags.strong(f"{N_TRAIN} / {N_TEST}"),
-            " train / test",
-            class_="hero-meta-item",
-        ),
-        ui.tags.span(
-            ui.tags.strong("80 / 20"),
-            f" outcome-stratified, seed {SEED}",
-            class_="hero-meta-item",
-        ),
-        ui.tags.span(
-            ui.tags.strong(f"{n_malignant} / {n_benign}"),
-            " malignant / benign",
-            class_="hero-meta-item",
-        ),
-        ui.tags.span(
-            ui.tags.strong(f"{N_SEL} of {len(FEAT_NAMES)}"),
-            " model inputs",
-            class_="hero-meta-item",
-        ),
-        ui.tags.span(
-            "Training-only preprocessing; held-out test evaluation.",
-            class_="hero-meta-note",
-        ),
-        class_="hero-meta",
-        **{"aria-label": "Dataset and split overview"},
+def _dataset_metadata() -> ui.Tag:
+    facts = (
+        ("Dataset", "Wisconsin Diagnostic Breast Cancer"),
+        ("Cases", f"{N_TOTAL} ({n_malignant} malignant / {n_benign} benign)"),
+        ("Train / test", f"{N_TRAIN} / {N_TEST}"),
+        ("Split", f"Outcome-stratified, seed {SEED}"),
+        ("Model inputs", f"{N_SEL} of {len(FEAT_NAMES)} measurements"),
+    )
+    return ui.tags.dl(
+        *(ui.tags.div(ui.tags.dt(label), ui.tags.dd(value)) for label, value in facts),
+        class_="dataset-facts",
     )
 
 
@@ -1260,14 +1505,14 @@ def _input_panel():
     fields = _make_inputs()
     return ui.tags.aside(
         ui.tags.h4("Sample measurements", class_="input-title"),
-        ui.tags.p("Defaults are based on training-set medians.",
+        ui.tags.p("Defaults are training-set medians.",
                   class_="input-copy"),
         ui.tags.div("Size", class_="input-group-label"),
         ui.tags.div(fields[0], fields[2], class_="input-grid"),
         ui.tags.div("Texture & shape", class_="input-group-label"),
         ui.tags.div(fields[1], *fields[3:], class_="input-grid"),
-        ui.input_action_button("submit", "Run Prediction", class_="btn btn-primary w-100"),
-        ui.tags.p("Inputs are applied when you run the prediction.", class_="input-hint"),
+        ui.input_action_button("submit", "Run prediction", class_="btn btn-primary w-100"),
+        ui.tags.p("Changes apply when you run the prediction.", class_="input-hint"),
         class_="input-panel", **{"aria-label": "Prediction inputs"},
     )
 
@@ -1280,56 +1525,54 @@ def _view_notes(*notes):
         ui.tags.summary("Reading guide"),
         ui.tags.div(*notes, class_="note-grid"),
         class_="detail-panel view-notes",
-        open=True,
     )
 
 
 app_ui = ui.page_fluid(
     ui.tags.style(_CSS),
     ui.tags.script(_TEXT_SCALE_JS),
-    ui.tags.div(
+    ui.tags.header(
         ui.tags.div(
-            ui.tags.h1("Breast Cancer Classification", class_="page-title"),
-            ui.tags.p(
-                "Wisconsin Diagnostic Breast Cancer | LASSO selection + L2 logistic regression",
-                class_="page-subtitle",
+            ui.tags.div(
+                ui.tags.span("WISCONSIN DIAGNOSTIC BREAST CANCER", class_="dataset-id"),
+                ui.tags.h1("Breast cancer classification"),
+                ui.tags.p("Malignancy prediction with LASSO and logistic regression"),
             ),
-            _hero_metadata(),
-            class_="hero-copy",
-        ),
-        ui.tags.div(
-            ui.tags.span("Research use only", class_="app-status"),
-            ui.tags.label("Text size", class_="text-scale-label", **{"for": "text-scale"}),
-            ui.tags.select(
-                ui.tags.option("Standard", value="1", selected="selected"),
-                ui.tags.option("Comfortable", value="1.125"),
-                ui.tags.option("Large", value="1.25"),
-                id="text-scale",
-                class_="text-scale-select",
-                **{"aria-label": "Interface text size"},
+            ui.tags.div(
+                ui.tags.span("Research use", class_="research-label"),
+                ui.tags.label("Interface text size", class_="visually-hidden", **{"for": "text-scale"}),
+                ui.tags.select(
+                    ui.tags.option("Standard text", value="1", selected="selected"),
+                    ui.tags.option("Large text", value="1.125"),
+                    ui.tags.option("Largest text", value="1.25"),
+                    id="text-scale",
+                    class_="text-scale-select",
+                ),
+                class_="masthead-tools",
             ),
-            class_="hero-actions",
+            class_="page-width masthead-inner",
         ),
-        class_="hero-banner",
+        class_="masthead",
     ),
-
-    ui.navset_tab(
+    ui.tags.main(
+        ui.navset_tab(
         ui.nav_panel(
             "Prediction",
             _section_head(
                 "Individual prediction",
                 "Individual prediction",
-                "Enter seven measurements to estimate malignancy probability. Compare inputs with training-set medians below.",
+                "Estimate malignancy probability and compare inputs with training medians.",
             ),
             ui.tags.div(
                 _input_panel(),
                 ui.tags.div(
                     ui.tags.div(
                         ui.output_ui("pred_chips"),
+                        class_="prediction-summary",
                         **{"aria-live": "polite", "aria-atomic": "true"},
                     ),
                     ui.card(
-                        ui.card_header("Measurements and training reference"),
+                        ui.card_header("Input comparison"),
                         ui.output_ui("feat_table"),
                     ),
                     class_="prediction-results",
@@ -1339,15 +1582,15 @@ app_ui = ui.page_fluid(
             _view_notes(
                 _note_block(
                     "Classification rule",
-                    f"The default rule classifies a case as malignant when P(malignant) >= {DEFAULT_THRESHOLD:.3f}. The Decision Threshold tab shows how other cutoffs change performance.",
+                    f"Malignant when P(malignant) ? {DEFAULT_THRESHOLD:.3f}. Explore other cutoffs under Decision Threshold.",
                 ),
                 _note_block(
                     "Feature context",
-                    "Each entered value is compared with the corresponding training-set median to show the direction and magnitude of the difference.",
+                    "Values are compared with training-set medians.",
                 ),
                 _note_block(
                     "Intended use",
-                    "This tool is intended for research and education. It illustrates model behavior and must not replace clinical assessment.",
+                    "For research and education only; not for clinical assessment.",
                 ),
             ),
             ui.tags.details(
@@ -1371,8 +1614,7 @@ app_ui = ui.page_fluid(
                 class_="detail-panel",
             ),
             ui.tags.p(
-                f"Predictions use {N_SEL} LASSO-selected features and RobustScaler parameters "
-                "fitted on the training set. For research and educational use only.",
+                "For research and education only; not for clinical assessment.",
                 class_="disclaimer",
             ),
         ),
@@ -1381,21 +1623,21 @@ app_ui = ui.page_fluid(
             "Batch Prediction",
             _section_head(
                 "Batch prediction",
-                "Score a cohort from a CSV file",
-                "Upload a CSV file, verify the required columns, review the first 20 results, and download the complete scored dataset.",
+                "Batch prediction",
+                "Upload a CSV, review the first 20 results, and download all predictions.",
             ),
             _view_notes(
                 _note_block(
                     "CSV schema",
-                    "The uploaded file must contain every retained feature column required by the deployed model.",
+                    "Include all required feature columns.",
                 ),
                 _note_block(
                     "Inline review",
-                    "The preview shows the first 20 rows so column and value issues can be identified before download.",
+                    "The preview shows the first 20 rows.",
                 ),
                 _note_block(
                     "Downloaded output",
-                    "The downloaded file retains the original columns and adds probabilities for the malignant and benign classes, plus the predicted class.",
+                    "The download includes the original columns, class probabilities, and predicted class.",
                 ),
             ),
             ui.layout_columns(
@@ -1413,11 +1655,11 @@ app_ui = ui.page_fluid(
                         ui.output_ui("batch_status"),
                         **{"aria-live": "polite", "aria-atomic": "true"},
                     ),
-                    ui.download_button("batch_download", "Download Predictions",
+                    ui.download_button("batch_download", "Download predictions",
                                        class_="btn btn-primary btn-sm batch-download"),
                 ),
                 ui.card(
-                    ui.card_header("Prediction Preview (first 20 rows)"),
+                    ui.card_header("Preview (first 20 rows)"),
                     ui.output_ui("batch_table"),
                 ),
                 col_widths=[4, 8],
@@ -1428,21 +1670,21 @@ app_ui = ui.page_fluid(
             "Decision Threshold",
             _section_head(
                 "Threshold analysis",
-                "Explore classification trade-offs",
-                "Use the training-set score distribution to see how alternative probability cutoffs change sensitivity, specificity, and classification errors.",
+                "Decision threshold",
+                "Explore how the cutoff changes training-set sensitivity and specificity.",
             ),
             _view_notes(
                 _note_block(
                     "Why it matters",
-                    "Changing the threshold trades sensitivity against specificity. The confusion matrix and performance metrics update together.",
+                    "The confusion matrix and metrics update with the cutoff.",
                 ),
                 _note_block(
                     "Reference set",
-                    "All calculations in this tab use training-set predictions to isolate the effect of the cutoff.",
+                    "This page uses training-set predictions.",
                 ),
                 _note_block(
                     "Default baseline",
-                    f"Metrics elsewhere in the app use the training-set Youden threshold ({DEFAULT_THRESHOLD:.3f}) unless stated otherwise.",
+                    f"Other metrics use the training-set Youden cutoff ({DEFAULT_THRESHOLD:.3f}), unless noted.",
                 ),
             ),
             ui.layout_columns(
@@ -1454,7 +1696,7 @@ app_ui = ui.page_fluid(
                     class_="equal-card",
                 ),
                 ui.card(
-                    ui.card_header("Threshold Selection and Confusion Matrix"),
+                    ui.card_header("Threshold and confusion matrix"),
                     ui.input_slider("threshold", "Decision Threshold",
                     min=0.001, max=0.999, value=DEFAULT_THRESHOLD, step=0.001),
                     ui.tags.p(
@@ -1468,7 +1710,7 @@ app_ui = ui.page_fluid(
                 col_widths=[7, 5],
             ),
             ui.card(
-                ui.card_header("Performance at the Selected Threshold"),
+                ui.card_header("Performance at selected threshold"),
                 ui.output_ui("metrics_table"),
             ),
         ),
@@ -1477,8 +1719,8 @@ app_ui = ui.page_fluid(
             "Model Evaluation",
             _section_head(
                 "Model evaluation",
-                "Selection, performance, calibration, and diagnostics",
-                "Review held-out performance, selected coefficients, and the diagnostic figures stored with the deployed model bundle.",
+                "Model evaluation",
+                "Review train and test performance, feature selection, and diagnostics.",
             ),
             ui.tags.div(
                 _overview_tile(
@@ -1520,7 +1762,7 @@ app_ui = ui.page_fluid(
                 ui.nav_panel(
                     "Feature selection",
                     ui.tags.div(
-                        ui.input_select("path_feature", "Inspect a retained input",
+                        ui.input_select("path_feature", "Select a feature",
                                         {f: f.title() for f in SEL_COLS}, selected=SEL_COLS[0]),
                         class_="chart-toolbar",
                     ),
@@ -1536,7 +1778,7 @@ app_ui = ui.page_fluid(
                     "Diagnostics",
                     ui.tags.div(
                         ui.tags.div(
-                            ui.input_select("linearity_feature", "Inspect a retained input",
+                            ui.input_select("linearity_feature", "Select a feature",
                                             {f: f.title() for f in SEL_COLS}, selected=SEL_COLS[0]),
                             class_="chart-toolbar",
                         ),
@@ -1553,7 +1795,7 @@ app_ui = ui.page_fluid(
                 id="evaluation_view",
             ),
             ui.tags.details(
-                ui.tags.summary(f"Inspect all {len(DESIGN_COLS)} fitted coefficients"),
+                ui.tags.summary(f"View all {len(DESIGN_COLS)} coefficients"),
                 ui.output_ui("coef_table"), class_="detail-panel",
             ),
         ),
@@ -1562,13 +1804,16 @@ app_ui = ui.page_fluid(
             "Methods",
             _section_head(
                 "Reproducibility",
-                "Bundle, diagnostics, and modeling assumptions",
-                "All preprocessing, feature retention, scaling, and diagnostics shown here are loaded from the saved deployment bundle.",
+                "Methods",
+                "Dataset, preprocessing, model fitting, and diagnostics.",
             ),
+            _dataset_metadata(),
             ui.output_ui("methods_panel"),
         ),
 
-        id="main_tab",
+            id="main_tab",
+        ),
+        class_="page-width main-content",
     ),
 
     title="Breast Cancer Dashboard",
@@ -1724,6 +1969,10 @@ def server(input, output, session):
     def _patient_prob() -> float:
         vals = _submitted_inputs()
         X = _validated_predictors(pd.DataFrame([vals]))
+        # ``pipe_lr`` owns every fitted preprocessing step, so this call uses
+        # exactly the same feature engineering and scaling as model training.
+        # The returned column is P(benign); the UI derives P(malignant) by
+        # complementing it before applying the locked Youden threshold.
         return float(pipe_lr.predict_proba(X)[0, 1])
 
     @render.ui
@@ -1735,19 +1984,34 @@ def server(input, output, session):
         p_mal = 1.0 - p_ben
         cls  = "Malignant" if p_mal >= DEFAULT_THRESHOLD else "Benign"
         prediction_class = "malignant" if cls == "Malignant" else "benign"
-        chips = (
-            '<div class="chip chip-malignant">'
-            f'<span class="chip-lbl">P(Malignant)</span>'
-            f'<span class="chip-val">{p_mal*100:.1f}%</span></div>'
-            '<div class="chip chip-benign">'
-            f'<span class="chip-lbl">P(Benign)</span>'
-            f'<span class="chip-val">{p_ben*100:.1f}%</span></div>'
-            f'<div class="chip chip-{prediction_class}">'
-            f'<span class="chip-lbl">Classification</span>'
-            f'<span class="chip-val">{cls}</span>'
-            f'<span class="chip-detail">Malignancy cutoff: {DEFAULT_THRESHOLD:.3f}</span></div>'
+        return ui.tags.section(
+            ui.tags.div(
+                ui.tags.h3("Predicted classification"),
+                ui.tags.p("Probabilities for the submitted measurements"),
+                class_="result-heading",
+            ),
+            ui.tags.div(
+                ui.tags.div(
+                    ui.tags.h4("Malignant"),
+                    ui.tags.strong(f"{p_mal:.1%}", class_="result-value result-malignant"),
+                    class_="result-metric",
+                ),
+                ui.tags.div(
+                    ui.tags.h4("Benign"),
+                    ui.tags.strong(f"{p_ben:.1%}", class_="result-value result-benign"),
+                    class_="result-metric",
+                ),
+                ui.tags.div(
+                    ui.tags.h4("Classification"),
+                    ui.tags.strong(cls, class_=f"result-value classification-{prediction_class}"),
+                    ui.tags.span(f"Cutoff {DEFAULT_THRESHOLD:.3f}", class_="result-detail"),
+                    class_="result-metric",
+                ),
+                class_="result-grid",
+            ),
+            class_="result-card",
+            **{"aria-label": "Individual prediction result"},
         )
-        return ui.HTML(f'<div class="infobar">{chips}</div>')
 
 
     @render.ui
@@ -1781,8 +2045,7 @@ def server(input, output, session):
   </table>
 </div>
 <p class="feature-note">
-  The model uses the already processed measurements as linear terms. No spline,
-  quadratic, or model-applied nonlinear transformation is used.
+  The final model uses linear terms for the processed measurements.
 </p>
 """)
 
@@ -1833,13 +2096,13 @@ def server(input, output, session):
         df, _ = _batch_df()
         if df is None:
             return ui.tags.div(
-                ui.tags.h4("Your prediction preview will appear here"),
-                ui.tags.p("Upload a CSV with the seven required measurements. "
-                          "Validation messages appear beside the upload control."),
+                ui.tags.h4("Prediction preview"),
+                ui.tags.p("Upload a CSV with the required measurements. "
+                          "Validation messages appear beside the upload."),
                 ui.tags.ol(
-                    ui.tags.li("Match the required column names exactly."),
-                    ui.tags.li("Review the first 20 scored rows."),
-                    ui.tags.li("Download the complete prediction file."),
+                    ui.tags.li("Use the required column names."),
+                    ui.tags.li("Review the first 20 rows."),
+                    ui.tags.li("Download all predictions."),
                 ),
                 class_="batch-empty",
             )
@@ -2087,8 +2350,8 @@ def server(input, output, session):
       <tbody>{rows_html}</tbody>
     </table>
     <p class="metric-caption">
-      The Brier score is the mean squared error of the probability predictions;
-      lower values are better (null model = {NULL_BRIER:.4f}).
+      Lower Brier scores indicate lower mean squared probability error
+      (null model = {NULL_BRIER:.4f}).
       Hosmer-Lemeshow χ²={HL_CHI2:.2f}, p={HL_P:.3f}, df={HL_DF}
       → {hl_interpretation}. A non-significant result does not prove good calibration.
     </p>
@@ -2103,8 +2366,6 @@ def server(input, output, session):
     # Inputs: the component state. Outputs and side effects follow the routine contract.
     # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
     def methods_panel():
-        nonlinear_features = []
-        nonlinear_overview = "none; linear-only model specified"
         lin_rows = "".join(
             f"<tr><td>{f.title()}</td>"
             f"<td class='num'>{TRAIN_MEDIANS[f]:.4g}</td>"
@@ -2141,8 +2402,8 @@ def server(input, output, session):
         The LRT compares a linear logistic GLM with a cubic-spline alternative
         (sklearn SplineTransformer; n_knots=3, degree=3, df_extra=3).
         Evidence against linearity is assessed at α = 0.10.
-        The prespecified GAM effective-degrees-of-freedom rule selects the applied
-        form. GAM smooth p-values test association, not nonlinearity.
+        The final model uses linear terms. GAM smooth p-values test association,
+        not nonlinearity.
       </p>
     </div>
   </div>
@@ -2204,67 +2465,48 @@ def server(input, output, session):
     <div class="card-body method-narrative method-card-body">
       <section class="method-section">
       <h4>Dataset</h4>
-      <p>The Wisconsin Diagnostic Breast Cancer dataset (sklearn; n = {N_TOTAL})
-      contains 30 nuclear-morphology measurements derived from digitized
-      fine-needle aspirate images. The outcome is malignant
-      (n = {n_malignant}) or benign (n = {n_benign}). Data were divided using an
-      80/20 stratified training/test split with random seed 42.</p>
+      <p>The Wisconsin Diagnostic Breast Cancer dataset contains {N_TOTAL} samples
+      ({n_malignant} malignant, {n_benign} benign) and 30 nuclear-morphology
+      measurements. Data were split 80/20 by outcome (seed 42).</p>
       </section>
 
       <section class="method-section">
       <h4>Scaling</h4>
-      <p>Features were scaled with RobustScaler by subtracting the median and
-      dividing by the interquartile range. All scaling parameters were estimated
-      from the training set to prevent data leakage. RobustScaler was used because
-      several nuclear-morphology measurements are right-skewed.</p>
+      <p>RobustScaler centers by the median and scales by the interquartile range.
+      Scaling parameters are fitted on training data.</p>
       </section>
 
       <section class="method-section">
-      <h4>Stage 1 — LASSO Feature Selection</h4>
-      <p>L1-penalized logistic regression (liblinear solver) was evaluated over 60
-      log-spaced values of C ∈ [10⁻⁴, 10²] using 5-fold stratified
-      cross-validation with AUC as the selection criterion. RobustScaler is refit
-      within every training fold. These CV scores describe LASSO tuning and do not
-      validate the final refitted model. The λ₁ₛₑ rule chooses
-      the most regularized model whose mean cross-validated AUC is within one
-      standard error of the maximum. This selected {N_SEL} features at
-      C = {C_1SE:.5f}; λ_min selected {NZ_MIN} features at C = {C_MIN:.5f}.</p>
+      <h4>Stage 1 ? LASSO feature selection</h4>
+      <p>L1 logistic regression was tuned over 60 C values using five-fold stratified
+      cross-validation and AUC. Scaling was refitted in each fold. The one-standard-error
+      rule selected {N_SEL} features at C = {C_1SE:.5f}; the best-AUC setting selected
+      {NZ_MIN} at C = {C_MIN:.5f}. These scores do not validate the final refit.</p>
       </section>
 
       <section class="method-section">
-      <h4>Stage 2 — L2-Regularized Logistic Regression</h4>
-      <p>An L2-regularized logistic regression model (lbfgs solver) was tuned with
-      five-fold cross-validation on the training set and refit using
-      {len(DESIGN_COLS)} linear design terms derived from the {N_SEL} LASSO-selected
-      processed inputs. No spline, quadratic, or model-applied nonlinear
-      transformation is used. The resulting design is robust-scaled before fitting.</p>
+      <h4>Stage 2 ? L2 logistic regression</h4>
+      <p>L2 logistic regression was tuned using five-fold training cross-validation
+      and refitted on {len(DESIGN_COLS)} linear terms from the {N_SEL} selected inputs.
+      The design was robust-scaled before fitting.</p>
       </section>
 
       <section class="method-section">
-      <h4>Model Diagnostics</h4>
-      <p>Preprocessing transformations were selected using the training split.
-      The final model is constrained to linear terms. Diagnostic linearity tests
-      are not used to add nonlinear terms.
-      At α = 0.10, {len(nonlinear_features)} features showed evidence of nonlinearity:
-      {nonlinear_overview}. LRT and GAM results are retained as diagnostics only
-      and do not change the fitted design. Preprocessing decisions are recorded
-      in preprocessing_decisions.json. The VIF plot describes the processed inputs
-      used by the linear model.</p>
-      <p>The L2 penalty limits coefficient inflation and separation while preserving
-      the linear model specification.
-      Apparent performance after selection is optimistic. These results have not
-      been externally validated, and the held-out test set was not used to tune
-      the model.</p>
+      <h4>Diagnostics</h4>
+      <p>LRT and GAM results are descriptive; the final model uses linear terms.
+      VIF describes collinearity in the processed training design. Preprocessing
+      decisions are recorded in preprocessing_decisions.json.</p>
+      <p>Training performance is apparent after selection. The held-out test set
+      was not used for tuning. The model has not been externally validated.</p>
       </section>
 
       <section class="method-section">
       <h4>Calibration</h4>
-      <p>The Hosmer-Lemeshow test (10 quantile-based risk groups, df = {HL_DF})
-      yielded χ² = {HL_CHI2:.2f}, p = {HL_P:.3f}, indicating
-      {hl_interpretation}. A non-significant result does not establish good calibration.
-      The test-set Brier score is {BRIER_TEST:.4f}, compared with
-      {NULL_BRIER:.4f} for the prevalence-only model, giving a Brier skill score of
-      {1 - BRIER_TEST/NULL_BRIER:.3f}.</p>
+      <p>The Hosmer-Lemeshow test used 10 quantile groups (df = {HL_DF};
+      ?? = {HL_CHI2:.2f}, p = {HL_P:.3f}; {hl_interpretation}).
+      A non-significant test does not establish good calibration.
+      The test Brier score was {BRIER_TEST:.4f}, versus {NULL_BRIER:.4f} for the
+      prevalence-only model; Brier skill was {1 - BRIER_TEST/NULL_BRIER:.3f}.</p>
       </section>
     </div>
   </div>

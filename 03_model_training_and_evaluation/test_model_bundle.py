@@ -52,6 +52,25 @@ class ModelBundleTests(unittest.TestCase):
         self.assertEqual(fit_sizes.count(30), 8)
         self.assertEqual(fit_sizes.count(40), 1)
 
+    # Function guide: test_nested_tuning_refits_selection_inside_outer_folds
+    # verifies that final regularisation tuning uses fold-local feature choices.
+    def test_nested_tuning_refits_selection_inside_outer_folds(self):
+        rng = np.random.default_rng(42)
+        signal = np.r_[rng.normal(-1.0, 0.4, 36), rng.normal(1.0, 0.4, 36)]
+        features = pd.DataFrame({
+            "signal": signal,
+            "noise_a": rng.normal(size=72),
+            "noise_b": rng.normal(size=72),
+        })
+        target = np.r_[np.zeros(36, dtype=int), np.ones(36, dtype=int)]
+        means, errors = model._nested_final_model_cv(
+            features, target, [0.1, 1.0], [0.1, 1.0],
+            StratifiedKFold(3, shuffle=True, random_state=42),
+        )
+        self.assertEqual(means.shape, (2,))
+        self.assertEqual(errors.shape, (2,))
+        self.assertTrue(np.isfinite(means).all())
+
     # Function guide: test_saved_predictions_match_untouched_holdout is responsible for test saved predictions match untouched holdout.
     # Inputs: the component state. Outputs and side effects follow the routine contract.
     # Keep this boundary focused on one workflow step so it remains easy to test and reuse.
