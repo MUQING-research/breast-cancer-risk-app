@@ -621,7 +621,8 @@ def _train_model_bundle(cleaned_table: pd.DataFrame | None = None) -> dict:
             "final_model_C": _final_c,
             "cv_performance": "Nested CV is used only to tune ridge regularization; the held-out test set remains the final single-split evaluation",
             "threshold_selection": "Youden index selected on training predictions and locked before test evaluation",
-            "default_threshold": _youden_thr,
+            "default_threshold": 0.5,
+            "youden_threshold": _youden_thr,
             "limitations": ["GAM smooth p-values are approximate association tests, not tests of linearity; LRT is reported separately.",
                             "Feature selection and form screening are conditional on the training sample; apparent metrics are optimistic.",
                             "Single internal holdout; no external validation."],
@@ -849,7 +850,7 @@ PPV05        = _B["PPV05"]
 NPV05        = _B["NPV05"]
 F1_05        = _B["F1_05"]
 YOUDEN_THRESHOLD = _B["YOUDEN_THRESHOLD"]
-DEFAULT_THRESHOLD = YOUDEN_THRESHOLD
+DEFAULT_THRESHOLD = 0.5
 TRAIN_METRICS_YOUDEN = _B["TRAIN_METRICS_YOUDEN"]
 TEST_METRICS_YOUDEN = _B["TEST_METRICS_YOUDEN"]
 BRIER_TRAIN  = _B["BRIER_TRAIN"]
@@ -1684,7 +1685,7 @@ app_ui = ui.page_fluid(
                 ),
                 _note_block(
                     "Default baseline",
-                    f"Other metrics use the training-set Youden cutoff ({DEFAULT_THRESHOLD:.3f}), unless noted.",
+                    f"The default is 0.500; the training-set Youden cutoff is {YOUDEN_THRESHOLD:.3f}.",
                 ),
             ),
             ui.layout_columns(
@@ -1712,6 +1713,30 @@ app_ui = ui.page_fluid(
             ui.card(
                 ui.card_header("Performance at selected threshold"),
                 ui.output_ui("metrics_table"),
+            ),
+            ui.card(
+                ui.card_header("Default and Youden threshold comparison"),
+                ui.HTML(
+                    "<p class='threshold-caption'>Malignancy is the positive class. "
+                    "The Youden threshold is selected on training predictions and "
+                    "held fixed for test evaluation.</p>"
+                    "<table class='tbl'><thead><tr><th>Metric</th>"
+                    "<th>0.500 train</th><th>0.500 test</th>"
+                    f"<th>Youden ({YOUDEN_THRESHOLD:.3f}) train</th>"
+                    "<th>Youden test</th></tr></thead><tbody>"
+                    + "".join(
+                        f"<tr><td>{label}</td>"
+                        f"<td>{TRAIN_METRICS_05[key]:.4f}</td>"
+                        f"<td>{TEST_METRICS_05[key]:.4f}</td>"
+                        f"<td>{TRAIN_METRICS_YOUDEN[key]:.4f}</td>"
+                        f"<td>{TEST_METRICS_YOUDEN[key]:.4f}</td></tr>"
+                        for label, key in [
+                            ("Accuracy", "acc"), ("Sensitivity", "sens"),
+                            ("Specificity", "spec"), ("Positive predictive value", "ppv"),
+                            ("Negative predictive value", "npv"), ("F1 score", "f1"),
+                        ]
+                    ) + "</tbody></table>"
+                ),
             ),
         ),
 
@@ -1972,7 +1997,7 @@ def server(input, output, session):
         # ``pipe_lr`` owns every fitted preprocessing step, so this call uses
         # exactly the same feature engineering and scaling as model training.
         # The returned column is P(benign); the UI derives P(malignant) by
-        # complementing it before applying the locked Youden threshold.
+        # complementing it before applying the default threshold.
         return float(pipe_lr.predict_proba(X)[0, 1])
 
     @render.ui
@@ -2324,25 +2349,25 @@ def server(input, output, session):
             "no evidence of lack of fit"
             if HL_P >= 0.10 else "evidence of lack of fit"
         )
-        training = TRAIN_METRICS_YOUDEN
+        training = TRAIN_METRICS_05
         rows_html = "".join(
             f"<tr><td>{label}</td><td class='num'>{train:.4f}</td>"
             f"<td class='num'>{test:.4f}</td></tr>"
             for label, train, test in [
                 ("AUC", AUC_TRAIN, AUC_TEST),
                 ("Brier score", BRIER_TRAIN, BRIER_TEST),
-                ("Accuracy", training["acc"], TEST_METRICS_YOUDEN["acc"]),
-                ("Sensitivity", training["sens"], TEST_METRICS_YOUDEN["sens"]),
-                ("Specificity", training["spec"], TEST_METRICS_YOUDEN["spec"]),
-                ("Positive predictive value", training["ppv"], TEST_METRICS_YOUDEN["ppv"]),
-                ("Negative predictive value", training["npv"], TEST_METRICS_YOUDEN["npv"]),
-                ("F1 score", training["f1"], TEST_METRICS_YOUDEN["f1"]),
+                ("Accuracy", training["acc"], TEST_METRICS_05["acc"]),
+                ("Sensitivity", training["sens"], TEST_METRICS_05["sens"]),
+                ("Specificity", training["spec"], TEST_METRICS_05["spec"]),
+                ("Positive predictive value", training["ppv"], TEST_METRICS_05["ppv"]),
+                ("Negative predictive value", training["npv"], TEST_METRICS_05["npv"]),
+                ("F1 score", training["f1"], TEST_METRICS_05["f1"]),
             ]
         )
         return ui.HTML(f"""
 <div class="card performance-card">
   <div class="card-header">
-    Model Performance | Train / Test (Youden threshold = {YOUDEN_THRESHOLD:.3f})
+    Model Performance | Train / Test (threshold = 0.500)
   </div>
   <div class="card-body">
     <table class="tbl">
@@ -2441,12 +2466,12 @@ def server(input, output, session):
               <td class='num'>{NULL_BRIER:.4f}</td></tr>
           <tr><td>Hosmer-Lemeshow χ² (df={HL_DF})</td>
               <td class='num'>{HL_CHI2:.2f}  p={HL_P:.3f}</td></tr>
-          <tr><td>Accuracy (Train / Test)</td><td class='num'>{TRAIN_METRICS_YOUDEN["acc"]:.4f} / {TEST_METRICS_YOUDEN["acc"]:.4f}</td></tr>
-          <tr><td>Sensitivity (malignant; Train / Test)</td><td class='num'>{TRAIN_METRICS_YOUDEN["sens"]:.4f} / {TEST_METRICS_YOUDEN["sens"]:.4f}</td></tr>
-          <tr><td>Specificity (benign; Train / Test)</td><td class='num'>{TRAIN_METRICS_YOUDEN["spec"]:.4f} / {TEST_METRICS_YOUDEN["spec"]:.4f}</td></tr>
-          <tr><td>Positive predictive value (Train / Test)</td><td class='num'>{TRAIN_METRICS_YOUDEN["ppv"]:.4f} / {TEST_METRICS_YOUDEN["ppv"]:.4f}</td></tr>
-          <tr><td>Negative predictive value (Train / Test)</td><td class='num'>{TRAIN_METRICS_YOUDEN["npv"]:.4f} / {TEST_METRICS_YOUDEN["npv"]:.4f}</td></tr>
-          <tr><td>F1 score (malignant; Train / Test)</td><td class='num'>{TRAIN_METRICS_YOUDEN["f1"]:.4f} / {TEST_METRICS_YOUDEN["f1"]:.4f}</td></tr>
+          <tr><td>Accuracy (Train / Test)</td><td class='num'>{TRAIN_METRICS_05["acc"]:.4f} / {TEST_METRICS_05["acc"]:.4f}</td></tr>
+          <tr><td>Sensitivity (malignant; Train / Test)</td><td class='num'>{TRAIN_METRICS_05["sens"]:.4f} / {TEST_METRICS_05["sens"]:.4f}</td></tr>
+          <tr><td>Specificity (benign; Train / Test)</td><td class='num'>{TRAIN_METRICS_05["spec"]:.4f} / {TEST_METRICS_05["spec"]:.4f}</td></tr>
+          <tr><td>Positive predictive value (Train / Test)</td><td class='num'>{TRAIN_METRICS_05["ppv"]:.4f} / {TEST_METRICS_05["ppv"]:.4f}</td></tr>
+          <tr><td>Negative predictive value (Train / Test)</td><td class='num'>{TRAIN_METRICS_05["npv"]:.4f} / {TEST_METRICS_05["npv"]:.4f}</td></tr>
+          <tr><td>F1 score (malignant; Train / Test)</td><td class='num'>{TRAIN_METRICS_05["f1"]:.4f} / {TEST_METRICS_05["f1"]:.4f}</td></tr>
         </tbody>
       </table>
       <p class="method-note">

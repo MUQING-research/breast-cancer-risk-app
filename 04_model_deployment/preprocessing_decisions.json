@@ -13,7 +13,7 @@
     "final_model_C": 1.0,
     "cv_performance": "Nested CV is used only to tune ridge regularization; the held-out test set remains the final single-split evaluation",
     "threshold_selection": "Youden index selected on training predictions and locked before test evaluation",
-    "default_threshold": 0.4920874816836145,
+    "default_threshold": 0.5,
     "limitations": [
       "GAM smooth p-values are approximate association tests, not tests of linearity; LRT is reported separately.",
       "Feature selection and form screening are conditional on the training sample; apparent metrics are optimistic.",
@@ -24,7 +24,8 @@
       "pandas": "2.3.3",
       "scipy": "1.16.3",
       "scikit-learn": "1.7.2"
-    }
+    },
+    "youden_threshold": 0.4920874816836145
   },
   "variables": {
     "mean radius": {

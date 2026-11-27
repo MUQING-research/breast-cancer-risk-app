@@ -121,6 +121,7 @@ class ModelBundleTests(unittest.TestCase):
     # Inputs: the saved training and test predictions from the deployment bundle.
     # Outputs: assertions that the threshold is selected from training predictions and both metric sets exist.
     def test_youden_threshold_is_training_locked(self):
+        self.assertEqual(model.DEFAULT_THRESHOLD, 0.5)
         threshold = model._youden_threshold(model.y_tr, model.PROB_TRAIN)
         self.assertAlmostEqual(threshold, model.YOUDEN_THRESHOLD)
         self.assertEqual(
