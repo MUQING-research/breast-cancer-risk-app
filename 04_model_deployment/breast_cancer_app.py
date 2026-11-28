@@ -1336,12 +1336,12 @@ app_ui = ui.page_fluid(
                 ui.card_header("Default and Youden threshold comparison"),
                 ui.HTML(
                     "<p class='threshold-caption'>Malignancy is the positive class. "
-                    "The Youden threshold is selected on training predictions and "
+                    "The default threshold is 0.5, and the Youden threshold "
+                    f"({YOUDEN_THRESHOLD:.4f}) is selected on training predictions and "
                     "held fixed for test evaluation.</p>"
                     "<table class='tbl'><thead><tr><th>Metric</th>"
-                    "<th>Default (0.5) train</th><th>Default (0.5) test</th>"
-                    f"<th>Youden ({YOUDEN_THRESHOLD:.4f}) train</th>"
-                    f"<th>Youden ({YOUDEN_THRESHOLD:.4f}) test</th></tr></thead><tbody>"
+                    "<th>Default train</th><th>Default test</th>"
+                    "<th>Youden train</th><th>Youden test</th></tr></thead><tbody>"
                     + "".join(
                         f"<tr><td>{label}</td>"
                         f"<td>{TRAIN_METRICS_05[key]:.4f}</td>"
