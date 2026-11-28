@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY breast_cancer_app.py auth_gate.py auth.css app.py breast_cancer_model_bundle.pkl world.geojson compact_theme.css ./
+COPY breast_cancer_app.py app.py breast_cancer_model_bundle.pkl world.geojson compact_theme.css ./
 COPY preprocessing_decisions.json ./
 COPY visualizations.py ./
 

@@ -21,8 +21,6 @@ ROOT = Path(__file__).resolve().parent
 RUNTIME_FILES = (
     ".python-version",
     "app.py",
-    "auth_gate.py",
-    "auth.css",
     "visualizations.py",
     "breast_cancer_app.py",
     "breast_cancer_model_bundle.pkl",

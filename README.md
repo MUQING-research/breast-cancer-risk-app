@@ -4,9 +4,6 @@ A [Shiny for Python](https://shiny.posit.co/py/) application for exploring class
 
 [Open the live application](https://medictio.shinyapps.io/breast-cancer-classifier/)
 
-Access requires an account. Register with an email address, confirm it through the verification email, then sign in. Passwords are verified by Supabase Auth and are not stored by the app.
-
-
 > [!WARNING]
 > For research and education only. The model has not been externally validated and must not be used to diagnose patients or guide treatment.
 
