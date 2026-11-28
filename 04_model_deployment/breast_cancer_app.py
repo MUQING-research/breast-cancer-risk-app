@@ -2029,7 +2029,7 @@ def server(input, output, session):
       <section class="method-section">
       <h4>Calibration</h4>
       <p>The Hosmer-Lemeshow test used 10 quantile groups (df = {HL_DF};
-      &chi;<sup>2</sup> = {HL_CHI2:.2f}, p = {HL_P:.3f}; {hl_interpretation}).
+      chi-square = {HL_CHI2:.2f}, p = {HL_P:.3f}; {hl_interpretation}).
       A non-significant test does not establish good calibration.
       The test Brier score was {BRIER_TEST:.4f}, versus {NULL_BRIER:.4f} for the
       prevalence-only model; Brier skill was {1 - BRIER_TEST/NULL_BRIER:.3f}.</p>
