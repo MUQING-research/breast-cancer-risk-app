@@ -1339,9 +1339,9 @@ app_ui = ui.page_fluid(
                     "The Youden threshold is selected on training predictions and "
                     "held fixed for test evaluation.</p>"
                     "<table class='tbl'><thead><tr><th>Metric</th>"
-                    "<th>0.5 train</th><th>0.5 test</th>"
+                    "<th>Default (0.5) train</th><th>Default (0.5) test</th>"
                     f"<th>Youden ({YOUDEN_THRESHOLD:.4f}) train</th>"
-                    "<th>Youden test</th></tr></thead><tbody>"
+                    f"<th>Youden ({YOUDEN_THRESHOLD:.4f}) test</th></tr></thead><tbody>"
                     + "".join(
                         f"<tr><td>{label}</td>"
                         f"<td>{TRAIN_METRICS_05[key]:.4f}</td>"
