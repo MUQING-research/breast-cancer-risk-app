@@ -2003,7 +2003,7 @@ def server(input, output, session):
       </section>
 
       <section class="method-section">
-      <h4>Stage 1 ? LASSO feature selection</h4>
+      <h4>Stage 1: LASSO feature selection</h4>
       <p>L1 logistic regression was tuned over 60 C values using five-fold stratified
       cross-validation and AUC. Scaling was refitted in each fold. The one-standard-error
       rule selected {N_SEL} features at C = {C_1SE:.5f}; the best-AUC setting selected
@@ -2011,7 +2011,7 @@ def server(input, output, session):
       </section>
 
       <section class="method-section">
-      <h4>Stage 2 ? L2 logistic regression</h4>
+      <h4>Stage 2: L2 logistic regression</h4>
       <p>L2 logistic regression was tuned using five-fold training cross-validation
       and refitted on {len(DESIGN_COLS)} linear terms from the {N_SEL} selected inputs.
       The design was robust-scaled before fitting.</p>
@@ -2029,7 +2029,7 @@ def server(input, output, session):
       <section class="method-section">
       <h4>Calibration</h4>
       <p>The Hosmer-Lemeshow test used 10 quantile groups (df = {HL_DF};
-      ?? = {HL_CHI2:.2f}, p = {HL_P:.3f}; {hl_interpretation}).
+      &chi;<sup>2</sup> = {HL_CHI2:.2f}, p = {HL_P:.3f}; {hl_interpretation}).
       A non-significant test does not establish good calibration.
       The test Brier score was {BRIER_TEST:.4f}, versus {NULL_BRIER:.4f} for the
       prevalence-only model; Brier skill was {1 - BRIER_TEST/NULL_BRIER:.3f}.</p>
