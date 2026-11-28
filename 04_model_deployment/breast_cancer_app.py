@@ -43,6 +43,7 @@ import pandas as pd
 from scipy import stats
 
 from shiny import App, reactive, render, ui
+from auth_gate import install_auth
 import json
 from pathlib import Path
 from sklearn.datasets import load_breast_cancer
@@ -1391,7 +1392,7 @@ def _make_visit_map_bc(visits, user_lat=None, user_lon=None,
 
 # ── 4. CSS ───────────────────────────────────────────────────────────────────
 # Keep the active interface theme in one deployable stylesheet.
-_CSS = (Path(__file__).parent / "compact_theme.css").read_text(encoding="utf-8")
+_CSS = (Path(__file__).parent / "compact_theme.css").read_text(encoding="utf-8") + "\n" + (Path(__file__).parent / "auth.css").read_text(encoding="utf-8")
 
 _TEXT_SCALE_JS = """
 (() => {
@@ -2541,5 +2542,14 @@ def server(input, output, session):
 
 
 # ── 6. App ────────────────────────────────────────────────────────────────────
+
+_dashboard_ui = app_ui
+_dashboard_server = server
+app_ui = ui.page_fluid(ui.tags.style(_CSS), ui.output_ui("auth_page"))
+
+
+def server(input, output, session):
+    install_auth(input, output, session, _dashboard_ui, _dashboard_server)
+
 
 app = App(app_ui, server)
