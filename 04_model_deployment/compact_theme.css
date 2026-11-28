@@ -186,7 +186,7 @@ table:has(tbody td:nth-child(6).num) th:nth-child(6) { text-align: right; }
 .methods table:not(:has(th:nth-child(3))) th:first-child { width: 52%; }
 .methods td, .methods th { overflow-wrap: anywhere; }
 .result-dist h4 { margin: 10px 0 4px !important; color: var(--ink); font-size: 13px !important; line-height: 1.4; }
-.result-dist p, #prob_table p, #visit_stats p, #batch_status p { color: var(--muted) !important; font-size: 11.5px !important; line-height: 1.45 !important; }
+.result-dist p, #prob_table p, #batch_status p { color: var(--muted) !important; font-size: 11.5px !important; line-height: 1.45 !important; }
 .metric-caption, .threshold-caption, .feature-note, .coefficient-note {
   color: var(--muted);
   font-size: 11.5px;
@@ -214,14 +214,6 @@ table:has(tbody td:nth-child(6).num) th:nth-child(6) { text-align: right; }
 .batch-status-message { margin: 6px 0 0; font-size: 11.5px; line-height: 1.45; }
 .batch-status-ok { color: var(--blue) !important; }
 .batch-status-error { color: var(--muted) !important; }
-.visit-stats-shell { padding: 4px 6px; }
-.visit-total { margin-bottom: 12px; text-align: center; }
-.visit-total-value { color: var(--accent); font-size: 1.45rem; font-weight: 700; }
-.visit-total-label { color: var(--muted); font-size: 10px; letter-spacing: .8px; text-transform: uppercase; }
-.visit-stats-empty { padding: 8px 0; color: var(--muted); font-size: 10px; }
-.visit-scope-note { margin: 8px 0 0; color: var(--muted); font-size: 9.5px; line-height: 1.35; }
-.visit-stats-shell table { width: 100%; }
-.visit-stats-shell th:last-child { text-align: right; }
 .batch-download { margin-top: 8px; }
 .methods .method-card { margin-bottom: 14px; }
 .methods .method-card-body { padding: 14px !important; }

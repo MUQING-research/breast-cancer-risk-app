@@ -76,6 +76,6 @@ The downloaded file includes `P_malignant`, `P_benign`, and `Prediction`; additi
 - `03_model_training_and_evaluation/`: model training and tests.
 - `04_model_deployment/`: Shiny runtime, dependencies, and model bundle.
 
-Optional visitor analytics can use `IPINFO_TOKEN`, `SUPABASE_URL`, and `SUPABASE_KEY`; without Supabase credentials, visit data remain process-local. Prediction inputs and uploaded CSV contents are not persisted. Hosted visitors should be informed when location lookup is enabled.
+Prediction inputs and uploaded CSV contents are not persisted. The application does not collect visitor location or visit history.
 
 Data source: [Breast Cancer Wisconsin (Diagnostic)](https://doi.org/10.24432/C5DW2B), UCI Machine Learning Repository; distributed by `sklearn.datasets.load_breast_cancer`.
